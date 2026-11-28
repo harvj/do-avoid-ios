@@ -4,6 +4,30 @@ import XCTest
 final class FieldNavigationTests: XCTestCase {
     private let today = CivilDay(containing: Date(timeIntervalSince1970: 1_735_689_600), in: CivilDay.utc)
 
+    func testGlassMaterialStaysWithIdentityAfterFilteringAndReordering() throws {
+        let items = (1...5).map { index in
+            make("Pane \(index)", kind: .doItem, successes: 14,
+                 id: "00000000-0000-4000-8000-00000000000\(index)")
+        }
+        let avoid = make("Avoid", kind: .avoidItem, successes: 14)
+        let ids = items.map(\.id)
+        let materials = ids.map { GlassPaneMaterial(id: $0) }
+        for index in materials.indices {
+            XCTAssertFalse(materials.prefix(index).contains(materials[index]))
+        }
+
+        var changed = items
+        changed[4].toggleMarked(on: today)
+        let rows = FieldRow.ordered(([avoid] + changed).reversed(), on: today, filter: .dos)
+        XCTAssertEqual(rows.first?.id, ids[4])
+        for row in rows {
+            let index = try XCTUnwrap(ids.firstIndex(of: row.id))
+            let reconstructed = try XCTUnwrap(UUID(uuidString: row.id.uuidString))
+            XCTAssertEqual(GlassPaneMaterial(id: reconstructed), materials[index])
+        }
+        XCTAssertEqual(rows.count, materials.count)
+    }
+
     func testGroupsSortByGoldLevelClockThenCreationAndID() {
         let doGold = finished("Do gold", kind: .doItem)
         let avoidGold = finished("Avoid gold", kind: .avoidItem)

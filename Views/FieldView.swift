@@ -124,6 +124,7 @@ struct FieldView: View {
                                 fieldHelp.frame(minHeight: height / 2)
                             }
                         }
+                        .coordinateSpace(name: GlassFieldSpace.content)
                     }
                     .accessibilityIdentifier("field.rows")
                 }
