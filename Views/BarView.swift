@@ -78,16 +78,12 @@ struct BarView: View {
         if display.appearance == .glass {
             let motion = GlassPaneMotion(pressed: panePressed, reduceMotion: reduceMotion)
             pane.overlay {
-                GeometryReader { geometry in
-                    GlassOptics(profile: .current, reflection: .current,
-                                material: GlassPaneMaterial(id: item.id),
-                                fieldY: geometry.frame(in: .named(GlassFieldSpace.content)).minY,
-                                reflectionScale: ink == .white ? 0.45 : 1,
-                                compression: motion.compression)
-                        .animation(motion.animation, value: motion.compression)
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                GlassOptics(material: GlassPaneMaterial(id: item.id),
+                            reflectionScale: ink == .white ? 0.45 : 1,
+                            compression: motion.compression)
+                    .animation(motion.animation, value: motion.compression)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         } else {
             pane
@@ -245,68 +241,16 @@ private struct GlassPaneButtonStyle: ButtonStyle {
     }
 }
 
-enum GlassOpticalProfile: String, CaseIterable {
-    case subtle, balanced, pronounced
-
-    static let current: Self = {
-        #if DOAVOID_LAB
-        if let name = ProcessInfo.processInfo.environment["DOAVOID_GLASS_PROFILE"],
-           let profile = Self(rawValue: name) {
-            return profile
-        }
-        #endif
-        return .balanced
-    }()
-
-    private var restingDepth: CGFloat {
-        switch self {
-        case .subtle: return 2
-        case .balanced: return 3.8
-        case .pronounced: return 5.5
-        }
+enum GlassOpticalProfile {
+    static func edgeDepth(compression: CGFloat) -> CGFloat {
+        3.8 * (1 - 0.64 * compression)
     }
-
-    var strength: Double {
-        switch self {
-        case .subtle: return 0.62
-        case .balanced: return 1
-        case .pronounced: return 1.36
-        }
-    }
-
-    func edgeDepth(compression: CGFloat) -> CGFloat {
-        restingDepth * (1 - 0.64 * compression)
-    }
-}
-
-enum GlassFieldSpace {
-    static let content = "field.printed-content"
-}
-
-enum GlassReflection: String {
-    case edges, environment, individual, combined, map, optical
-    case diffuse, streaked, mixed
-
-    static let current: Self = {
-        #if DOAVOID_LAB
-        if let name = ProcessInfo.processInfo.environment["DOAVOID_GLASS_REFLECTION"],
-           let reflection = Self(rawValue: name) {
-            return reflection
-        }
-        #endif
-        return .mixed
-    }()
-
-    var includesEnvironment: Bool { self == .environment || self == .combined }
-    var includesPane: Bool { self == .individual || self == .combined }
 }
 
 struct GlassPaneMaterial: Equatable {
     let centerX: CGFloat
     let centerY: CGFloat
-    let spread: CGFloat
     let intensity: Double
-    let edgeShift: CGFloat
 
     init(id: UUID) {
         // Use explicit bytes and wrapping arithmetic so identity is stable across launches.
@@ -324,18 +268,14 @@ struct GlassPaneMaterial: Equatable {
         }
         centerX = 0.13 + 0.75 * next()
         centerY = 0.18 + 0.60 * next()
-        spread = 0.26 + 0.21 * next()
+        _ = next() // Preserve the evaluated Diffuse intensity seed slot.
         intensity = 0.10 + 0.10 * next()
-        edgeShift = CGFloat(next() - 0.5)
     }
 }
 
 private struct GlassOptics: View, Animatable {
     @Environment(\.displayScale) private var displayScale
-    let profile: GlassOpticalProfile
-    let reflection: GlassReflection
     let material: GlassPaneMaterial
-    let fieldY: CGFloat
     let reflectionScale: Double
     var compression: CGFloat
 
@@ -347,9 +287,7 @@ private struct GlassOptics: View, Animatable {
     var body: some View {
         Canvas { context, size in
             let pixel = 1 / displayScale
-            let depth = profile.edgeDepth(compression: compression)
-                + (reflection.includesPane ? material.edgeShift * (1 - compression) : 0)
-            let strength = profile.strength
+            let depth = GlassOpticalProfile.edgeDepth(compression: compression)
             let press = Double(compression)
             let width = size.width
             let bottom = size.height
@@ -362,14 +300,14 @@ private struct GlassOptics: View, Animatable {
 
             // The exposed front edge and refracted lip define the pane's thickness.
             stripe(CGRect(x: 0, y: 0, width: width, height: pixel),
-                   .white.opacity(strength * (0.66 - 0.27 * press)))
+                   .white.opacity(0.66 - 0.27 * press))
             stripe(CGRect(x: 0, y: depth, width: width, height: pixel),
-                   .black.opacity(strength * (0.25 - 0.10 * press)))
+                   .black.opacity(0.25 - 0.10 * press))
 
             // A localized edge shadow separates the glass from the printed surface.
             let shadowStart = depth + pixel
             context.fill(Path(CGRect(x: 0, y: shadowStart, width: width, height: depth)), with: .linearGradient(
-                Gradient(colors: [.black.opacity(strength * (0.28 - 0.12 * press)), .clear]),
+                Gradient(colors: [.black.opacity(0.28 - 0.12 * press), .clear]),
                 startPoint: CGPoint(x: 0, y: shadowStart),
                 endPoint: CGPoint(x: 0, y: shadowStart + depth)
             ))
@@ -378,8 +316,8 @@ private struct GlassOptics: View, Animatable {
             context.fill(Path(CGRect(x: 0, y: pixel, width: width, height: max(pixel, depth - pixel))),
                          with: .linearGradient(
                 Gradient(stops: [
-                    .init(color: .white.opacity(strength * (0.38 - 0.13 * press)), location: 0),
-                    .init(color: .white.opacity(strength * 0.09), location: 0.50),
+                    .init(color: .white.opacity(0.38 - 0.13 * press), location: 0),
+                    .init(color: .white.opacity(0.09), location: 0.50),
                     .init(color: .clear, location: 0.83)
                 ]),
                 startPoint: .zero, endPoint: CGPoint(x: width, y: 0)
@@ -387,59 +325,17 @@ private struct GlassOptics: View, Animatable {
 
             // The lower edge faces away from the light and resolves to a dark seam.
             let lowerLip = bottom - depth
-            stripe(CGRect(x: 0, y: lowerLip, width: width, height: pixel), .white.opacity(strength * 0.27))
+            stripe(CGRect(x: 0, y: lowerLip, width: width, height: pixel), .white.opacity(0.27))
             context.fill(Path(CGRect(x: 0, y: lowerLip + pixel, width: width, height: max(pixel, depth - pixel))),
                          with: .linearGradient(
-                Gradient(colors: [.clear, .black.opacity(strength * (0.34 + 0.07 * press))]),
+                Gradient(colors: [.clear, .black.opacity(0.34 + 0.07 * press)]),
                 startPoint: CGPoint(x: 0, y: lowerLip), endPoint: CGPoint(x: 0, y: bottom)
             ))
         }
     }
 
     private func drawReflections(in context: GraphicsContext, size: CGSize) {
-        switch reflection {
-        case .diffuse, .streaked, .mixed:
-            drawAbstractReflection(in: context, size: size)
-            return
-        case .map:
-            drawReflectionMap(in: context, size: size)
-            return
-        case .optical:
-            drawOpticalVariation(in: context, size: size)
-            return
-        case .edges, .environment, .individual, .combined:
-            break
-        }
-
-        let width = size.width
-        let press = Double(compression)
-        let brightness = reflectionScale * (1 - 0.24 * press)
-        let settling = 2 * compression
-
-        if reflection.includesEnvironment {
-            // Sample the same lights in stack coordinates; scrolling does not move those lights.
-            let sharedOpacity = reflection == .combined ? 0.15 : 0.23
-            softLight(in: context, center: CGPoint(x: width * 0.79, y: 250 - fieldY + settling),
-                      radiusX: width * 0.34, radiusY: 415, opacity: brightness * sharedOpacity)
-            softLight(in: context, center: CGPoint(x: width * 0.56, y: 290 - fieldY + settling),
-                      radiusX: width * 0.10, radiusY: 355, opacity: brightness * sharedOpacity * 0.40)
-        }
-
-        if reflection.includesPane {
-            let opacity = brightness * material.intensity * (reflection == .combined ? 0.90 : 1.35)
-            let center = CGPoint(x: width * material.centerX, y: size.height * material.centerY + settling)
-            softLight(in: context, center: center, radiusX: width * material.spread,
-                      radiusY: min(44, size.height * 0.45), opacity: opacity)
-            softLight(in: context,
-                      center: CGPoint(x: center.x + width * 0.09, y: center.y + size.height * 0.13),
-                      radiusX: width * material.spread * 0.65, radiusY: min(14, size.height * 0.16),
-                      opacity: opacity * 0.40)
-        }
-    }
-
-    private func drawAbstractReflection(in context: GraphicsContext, size: CGSize) {
-        let name = "GlassReflection-" + reflection.rawValue
-        let map = context.resolve(Image(name))
+        let map = context.resolve(Image("GlassReflection-diffuse"))
         var light = context
         light.opacity = (0.35 + material.intensity * 0.38) * reflectionScale
             * (1 - 0.28 * Double(compression))
@@ -453,67 +349,5 @@ private struct GlassOptics: View, Animatable {
         light.draw(map, in: CGRect(x: horizontalOffset - size.width * 0.18 - 4 * compression,
                                    y: top + 4 * compression,
                                    width: size.width * 1.35, height: height))
-    }
-
-    private func drawReflectionMap(in context: GraphicsContext, size: CGSize) {
-        let period: CGFloat = 174
-        let paneOffset = (material.centerY - 0.48) * 96
-        let phase = (fieldY + paneOffset - 4 * compression).truncatingRemainder(dividingBy: period)
-        let window = context.resolve(Image("GlassWindowReflection"))
-        var reflection = context
-        reflection.opacity = (0.32 + material.intensity * 0.32) * reflectionScale
-            * (1 - 0.28 * Double(compression))
-        let horizontalShift = (material.centerX - 0.50) * size.width * 0.50 - 4 * compression
-        // Tile the light in Field coordinates and shift its sample per pane.
-        for tile in -1...Int(ceil(size.height / period)) + 1 {
-            reflection.draw(window, in: CGRect(x: horizontalShift, y: CGFloat(tile) * period - phase,
-                                                width: size.width, height: period))
-        }
-    }
-
-    private func drawOpticalVariation(in context: GraphicsContext, size: CGSize) {
-        let center = (0.55 + material.centerX * 0.41) * size.width
-        let spread = (0.07 + material.spread * 0.16) * size.width
-        let bow = (material.centerY - 0.40) * 125 * (1 - 0.55 * compression)
-        let offset = 4 * compression
-        let height = size.height
-
-        func bentReflection(shift: CGFloat) -> Path {
-            let left = center - spread + shift - offset
-            var path = Path()
-            path.move(to: CGPoint(x: left, y: -1))
-            path.addQuadCurve(to: CGPoint(x: left + bow * 0.72, y: height + 1),
-                              control: CGPoint(x: left + bow, y: height * 0.50))
-            path.addLine(to: CGPoint(x: left + spread * 1.55 + bow * 0.72, y: height + 1))
-            path.addQuadCurve(to: CGPoint(x: left + spread * 1.55, y: -1),
-                              control: CGPoint(x: left + spread * 1.55 + bow, y: height * 0.55))
-            path.closeSubpath()
-            return path
-        }
-
-        let strength = reflectionScale * (1 - 0.30 * Double(compression))
-        // The fainter displaced return is calculated from the same distorted boundary.
-        context.fill(bentReflection(shift: 7), with: .color(.white.opacity(0.07 * strength)))
-        context.fill(bentReflection(shift: 0), with: .linearGradient(
-            Gradient(colors: [.clear, .white.opacity((0.20 + material.intensity) * strength), .clear]),
-            startPoint: CGPoint(x: center - spread, y: 0),
-            endPoint: CGPoint(x: center + spread + abs(bow), y: 0)
-        ))
-    }
-
-    private func softLight(in context: GraphicsContext, center: CGPoint,
-                           radiusX: CGFloat, radiusY: CGFloat, opacity: Double) {
-        guard radiusX > 0, radiusY > 0 else { return }
-        var light = context
-        light.translateBy(x: center.x, y: center.y)
-        light.scaleBy(x: radiusX, y: radiusY)
-        light.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(
-            Gradient(stops: [
-                .init(color: .white.opacity(opacity), location: 0),
-                .init(color: .white.opacity(opacity * 0.58), location: 0.45),
-                .init(color: .clear, location: 1)
-            ]),
-            center: .zero, startRadius: 0, endRadius: 1
-        ))
     }
 }
