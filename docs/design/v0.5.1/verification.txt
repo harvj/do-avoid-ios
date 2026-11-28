@@ -1,0 +1,33 @@
+Tested v0.5.1 source
+56eb8370103c383d910bfaec675820671b78d960
+
+Baseline v0.5.0, same single-bar swipe test
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' failed (10.799 seconds).
+
+Production
+Test Case '-[DoAvoidTests.LifecycleStoreTests testNewItemsAlwaysUseThirtyDayCycles]' passed (0.002 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testRangeConfirmationAwardsOnceAndReactivationRetainsPermanentTrophy]' passed (0.007 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testTenCyclesRetainIdentityEntriesAndTrophiesWithoutCountingADayTwice]' passed (0.316 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionOneMigrationPreservesOriginalSnapshotAndNeverInfersConfirmation]' passed (0.002 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.006 seconds).
+Test Case '-[DoAvoidTests.ProgressionTests testRecoveryAcceleratesIsBoundedAndForecastUsesSameStateMachine]' passed (0.000 seconds).
+Test Case '-[DoAvoidTests.ProgressionTests testRegressionAcceleratesWithResilienceAndLinearResetHorizons]' passed (0.001 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testBoundedSwipesChangeFiltersAndFieldScrollDoesNot]' passed (9.624 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testGlassPersistsAndCancelledPressKeepsDailyState]' passed (34.148 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (14.433 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (23.682 seconds).
+** TEST SUCCEEDED **
+
+Dev
+Test Case '-[DoAvoidTests.LifecycleStoreTests testNewItemsAlwaysUseThirtyDayCycles]' passed (0.002 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testRangeConfirmationAwardsOnceAndReactivationRetainsPermanentTrophy]' passed (0.007 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testTenCyclesRetainIdentityEntriesAndTrophiesWithoutCountingADayTwice]' passed (0.315 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionOneMigrationPreservesOriginalSnapshotAndNeverInfersConfirmation]' passed (0.002 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.007 seconds).
+Test Case '-[DoAvoidTests.ProgressionTests testRecoveryAcceleratesIsBoundedAndForecastUsesSameStateMachine]' passed (0.000 seconds).
+Test Case '-[DoAvoidTests.ProgressionTests testRegressionAcceleratesWithResilienceAndLinearResetHorizons]' passed (0.000 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testBoundedSwipesChangeFiltersAndFieldScrollDoesNot]' passed (9.974 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testGlassPersistsAndCancelledPressKeepsDailyState]' passed (34.423 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (14.658 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (23.694 seconds).
+** TEST SUCCEEDED **
