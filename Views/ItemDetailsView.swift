@@ -18,7 +18,10 @@ struct ItemDetailsView: View {
                     LabeledContent("Type", value: item.kind == .doItem ? "DO" : "AVOID")
                     LabeledContent("State", value: projection.completed ? "Level 7 · Complete" : "Level \(projection.level)")
                     LabeledContent("Cycle length", value: "\(projection.target.rawValue) days")
-                    LabeledContent("Trophies", value: "\(item.trophyCount)")
+                    LabeledContent("Completed cycles", value: "\(item.trophyCount)")
+                    if item.trophyCount > 0 {
+                        trophyCollection(TrophyDisplay(completedCycles: item.trophyCount))
+                    }
                     if store.today < item.lifecycle.start {
                         Text("Your next cycle starts \(item.lifecycle.start.formatted()).")
                             .foregroundStyle(.secondary)
@@ -120,6 +123,22 @@ struct ItemDetailsView: View {
         }
     }
 
+    private func trophyCollection(_ collection: TrophyDisplay) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(TrophyTier.allCases.filter { collection[$0] > 0 }, id: \.self) { tier in
+                HStack(spacing: 9) {
+                    TrophyEmblem(tier: tier)
+                        .scaleEffect(1.4)
+                        .frame(width: 25, height: 24)
+                    Text(tier.rawValue.capitalized)
+                    Spacer()
+                    Text(collection[tier].formatted()).monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
 }
 
 struct FieldReadingGuide: View {
@@ -129,7 +148,7 @@ struct FieldReadingGuide: View {
         (text: "The clock estimates successful days to the next level. Its ring shows progress within this level.", icon: "circle"),
         (text: "A dotted circle marks provisional avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
         (text: "Setbacks can lower the level. Success speeds up recovery until the previous best is reached.", icon: "arrow.up.right"),
-        (text: "A filled trophy marks this completion. An outline marks previous completions.", icon: "trophy"),
+        (text: "The trophy by the clock marks a cycle awaiting your choice. The small colored badge shows your highest previous trophy tier.", icon: "trophy"),
         (text: "Archived items stay in history and leave the active Field.", icon: "archivebox"),
     ]
 

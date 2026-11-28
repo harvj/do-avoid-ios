@@ -106,6 +106,7 @@ struct FieldView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var fieldContentHeight: CGFloat = 0
     var display = FieldDisplay()
+    var rendersFullStack = false
     var onAdd: (() -> Void)?
     var onDisplaySettings: (() -> Void)?
     var onArchive: (() -> Void)?
@@ -123,28 +124,17 @@ struct FieldView: View {
                         .highPriorityGesture(filterSwipe)
                 } else {
                     let rowHeight = max(90, visible.count == 1 ? height / 2 : height / CGFloat(visible.count))
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(visible) { row in
-                                BarView(item: row.item, projection: row.projection, day: day, display: display,
-                                        onToggle: { onToggle(row.id) },
-                                        onDetails: onDetails.map { action in { action(row.id) } })
-                                    .frame(minHeight: rowHeight)
-                            }
-                            if visible.count == 1 {
-                                fieldHelp.frame(minHeight: height / 2)
-                            }
-                        }
-                        .background {
-                            GeometryReader { content in
-                                Color.clear.preference(key: FieldContentHeight.self, value: content.size.height)
-                            }
-                        }
+                    #if DOAVOID_LAB && targetEnvironment(simulator)
+                    if rendersFullStack {
+                        // ImageRenderer cannot rasterize the platform ScrollView. All bars fit
+                        // the export viewport, so it draws the same Field stack directly.
+                        VStack(spacing: 0) { paneStack(visible, rowHeight: rowHeight, height: height) }
+                    } else {
+                        scrollingStack(visible, rowHeight: rowHeight, height: height)
                     }
-                    .onPreferenceChange(FieldContentHeight.self) { fieldContentHeight = $0 }
-                    .highPriorityGesture(filterSwipe, including:
-                        max(fieldContentHeight, CGFloat(visible.count) * rowHeight) > height + 1 ? .none : .all)
-                    .accessibilityIdentifier("field.rows")
+                    #else
+                    scrollingStack(visible, rowHeight: rowHeight, height: height)
+                    #endif
                 }
             }
             filterControl
@@ -166,6 +156,34 @@ struct FieldView: View {
                 .buttonStyle(.plain)
                 .background(.background)
             }
+        }
+    }
+
+    private func scrollingStack(_ visible: [FieldRow], rowHeight: CGFloat, height: CGFloat) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 0) { paneStack(visible, rowHeight: rowHeight, height: height) }
+                .background {
+                    GeometryReader { content in
+                        Color.clear.preference(key: FieldContentHeight.self, value: content.size.height)
+                    }
+                }
+        }
+        .onPreferenceChange(FieldContentHeight.self) { fieldContentHeight = $0 }
+        .highPriorityGesture(filterSwipe, including:
+            max(fieldContentHeight, CGFloat(visible.count) * rowHeight) > height + 1 ? .none : .all)
+        .accessibilityIdentifier("field.rows")
+    }
+
+    @ViewBuilder
+    private func paneStack(_ visible: [FieldRow], rowHeight: CGFloat, height: CGFloat) -> some View {
+        ForEach(visible) { row in
+            BarView(item: row.item, projection: row.projection, day: day, display: display,
+                    onToggle: { onToggle(row.id) },
+                    onDetails: onDetails.map { action in { action(row.id) } })
+                .frame(minHeight: rowHeight)
+        }
+        if visible.count == 1 {
+            fieldHelp.frame(minHeight: height / 2)
         }
     }
 

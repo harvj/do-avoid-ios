@@ -160,7 +160,9 @@ struct BarView: View {
             if provisional || previous {
                 HStack(spacing: 4) {
                     if provisional { Image(systemName: "circle.dotted") }
-                    if previous { Image(systemName: "trophy") }
+                    if previous, let tier = TrophyDisplay(completedCycles: item.previousTrophies).highest {
+                        TrophyEmblem(tier: tier)
+                    }
                 }
                 .font(.caption2.weight(.semibold))
             }
@@ -351,5 +353,41 @@ private struct GlassOptics: View, Animatable {
         light.draw(map, in: CGRect(x: horizontalOffset - size.width * 0.18 - 4 * compression,
                                    y: top + 4 * compression,
                                    width: size.width * 1.35, height: height))
+    }
+}
+
+/// The same cup anchors all tiers. A ring and then a crown of rays add detail.
+struct TrophyEmblem: View {
+    let tier: TrophyTier
+
+    private var metal: Color {
+        switch tier {
+        case .yellow: return Color(red: 0.98, green: 0.81, blue: 0.26)
+        case .silver: return Color(red: 0.86, green: 0.91, blue: 0.96)
+        case .gold: return Color(red: 1, green: 0.66, blue: 0.19)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3).fill(Color(white: 0.18))
+            if tier != .yellow {
+                Circle().strokeBorder(metal.opacity(0.85), lineWidth: 0.7).padding(1.4)
+            }
+            Image(systemName: "trophy.fill")
+                .resizable()
+                .scaledToFit()
+                .padding(tier == .yellow ? 3 : 4.4)
+            if tier == .gold {
+                Image(systemName: "sparkle")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
+        }
+        .foregroundStyle(metal)
+        .frame(width: 17, height: 16)
+        .accessibilityHidden(true)
     }
 }
