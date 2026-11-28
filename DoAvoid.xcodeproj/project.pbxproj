@@ -68,10 +68,12 @@
 		3866CE862F476DF000A9FFA0 /* DoAvoidTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DoAvoidTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3866CE912F47BCA800A9FFA0 /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyStateView.swift; sourceTree = "<group>"; };
 		38B2F9212F3F73F400519398 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		A50000000000000000000002 /* DoAvoidUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DoAvoidUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		3866CE872F476DF000A9FFA0 /* DoAvoidTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DoAvoidTests; sourceTree = "<group>"; };
+		A50000000000000000000003 /* DoAvoidUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DoAvoidUITests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -136,6 +138,7 @@
 				3866CE802F476CE400A9FFA0 /* Tests */,
 				38B2F9212F3F73F400519398 /* README.md */,
 				3866CE872F476DF000A9FFA0 /* DoAvoidTests */,
+				A50000000000000000000003 /* DoAvoidUITests */,
 				3850F49D2F2D810D000472EB /* Products */,
 				3850F4A32F2D810F000472EB /* Assets.xcassets */,
 				3850F4A52F2D810F000472EB /* Preview Content */,
@@ -153,6 +156,7 @@
 			children = (
 				3850F49C2F2D810D000472EB /* DoAvoid.app */,
 				3866CE862F476DF000A9FFA0 /* DoAvoidTests.xctest */,
+				A50000000000000000000002 /* DoAvoidUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -216,6 +220,18 @@
 			productReference = 3866CE862F476DF000A9FFA0 /* DoAvoidTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		A50000000000000000000001 /* DoAvoidUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A50000000000000000000006;
+			buildPhases = (A50000000000000000000004);
+			buildRules = ();
+			dependencies = (A50000000000000000000005);
+			fileSystemSynchronizedGroups = (A50000000000000000000003);
+			name = DoAvoidUITests;
+			productName = DoAvoidUITests;
+			productReference = A50000000000000000000002;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -250,6 +266,7 @@
 			targets = (
 				3850F49B2F2D810D000472EB /* DoAvoid */,
 				3866CE852F476DF000A9FFA0 /* DoAvoidTests */,
+				A50000000000000000000001 /* DoAvoidUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -308,6 +325,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A50000000000000000000004 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -316,6 +334,7 @@
 			target = 3850F49B2F2D810D000472EB /* DoAvoid */;
 			targetProxy = 3866CE8A2F476DF000A9FFA0 /* PBXContainerItemProxy */;
 		};
+		A50000000000000000000005 = {isa = PBXTargetDependency; target = 3850F49B2F2D810D000472EB; targetProxy = 3866CE8A2F476DF000A9FFA0; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -779,6 +798,58 @@
 			};
 			name = DevRelease;
 		};
+		A50000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jimharvey.DoAvoidUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = DoAvoid;
+			};
+			name = Debug;
+		};
+		A50000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jimharvey.DoAvoidUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = DoAvoid;
+			};
+			name = Release;
+		};
+		A50000000000000000000009 /* DevDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jimharvey.DoAvoidUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = DoAvoid;
+			};
+			name = DevDebug;
+		};
+		A5000000000000000000000A /* DevRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jimharvey.DoAvoidUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = DoAvoid;
+			};
+			name = DevRelease;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -815,6 +886,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A50000000000000000000006 = {isa = XCConfigurationList; buildConfigurations = (A50000000000000000000007, A50000000000000000000008, A50000000000000000000009, A5000000000000000000000A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = 3850F4942F2D810D000472EB /* Project object */;

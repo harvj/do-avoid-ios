@@ -1,5 +1,62 @@
 import SwiftUI
 
+enum FieldFilter: CaseIterable, Equatable {
+    case all, dos, avoids
+
+    var title: String {
+        switch self {
+        case .all: return "All"
+        case .dos: return "DOs"
+        case .avoids: return "AVOIDs"
+        }
+    }
+
+    var emptyMessage: String {
+        self == .dos ? "No active DOs." : "No active AVOIDs."
+    }
+
+    func includes(_ kind: DoAvoidKind) -> Bool {
+        self == .all || (self == .dos ? kind == .doItem : kind == .avoidItem)
+    }
+
+    func swipe(_ translation: CGSize) -> Self? {
+        guard abs(translation.height) >= 24, abs(translation.height) > abs(translation.width) else { return nil }
+        return swiping(up: translation.height < 0)
+    }
+
+    func swiping(up: Bool) -> Self? {
+        let destination: Self = up ? .avoids : .dos
+        if self == .all { return destination }
+        return self != destination ? .all : nil
+    }
+}
+
+struct FieldRow: Identifiable {
+    let item: DoAvoidItem
+    let projection: LifecycleProjection
+    private let days: Int
+
+    var id: UUID { item.id }
+
+    private init(item: DoAvoidItem, day: CivilDay) {
+        self.item = item
+        projection = item.projection(on: day)
+        days = projection.forecast?.days ?? .max
+    }
+
+    static func ordered(_ items: [DoAvoidItem], on day: CivilDay, filter: FieldFilter) -> [Self] {
+        items.filter { !$0.isRetired && $0.lifecycle.start <= day && filter.includes($0.kind) }
+            .map { Self(item: $0, day: day) }
+            .sorted { lhs, rhs in
+                if lhs.item.kind != rhs.item.kind { return lhs.item.kind == .doItem }
+                if lhs.projection.level != rhs.projection.level { return lhs.projection.level > rhs.projection.level }
+                if lhs.days != rhs.days { return lhs.days < rhs.days }
+                if lhs.item.createdAt != rhs.item.createdAt { return lhs.item.createdAt < rhs.item.createdAt }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+    }
+}
+
 struct FieldDisplay {
     var labels = true
     var clocks = true
@@ -29,6 +86,7 @@ struct FieldIndicatorSettings: DynamicProperty {
 struct FieldView: View {
     let items: [DoAvoidItem]
     let day: CivilDay
+    @Binding var filter: FieldFilter
     var display = FieldDisplay()
     var onAdd: (() -> Void)?
     var onDisplaySettings: (() -> Void)?
@@ -38,25 +96,34 @@ struct FieldView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let visible = items.filter { !$0.isRetired && $0.lifecycle.start <= day }
-            let available = geometry.size.height - (onAdd == nil ? 0 : 76)
+            let visible = FieldRow.ordered(items, on: day, filter: filter)
+            let available = geometry.size.height - (onAdd == nil ? 44 : 120)
             let rowHeight = max(90, available / CGFloat(max(1, visible.count)))
 
             VStack(spacing: 0) {
-                if visible.isEmpty {
+                if visible.isEmpty && filter == .all {
                     EmptyStateView()
+                } else if visible.isEmpty {
+                    VStack(spacing: 8) {
+                        Text(filter.emptyMessage).foregroundStyle(.secondary)
+                        Button("Show All") { filter = .all }
+                            .frame(minHeight: 44)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(visible) { item in
-                                BarView(item: item, projection: item.projection(on: day), day: day, display: display,
-                                        onToggle: { onToggle(item.id) },
-                                        onDetails: onDetails.map { action in { action(item.id) } })
+                            ForEach(visible) { row in
+                                BarView(item: row.item, projection: row.projection, day: day, display: display,
+                                        onToggle: { onToggle(row.id) },
+                                        onDetails: onDetails.map { action in { action(row.id) } })
                                     .frame(minHeight: rowHeight)
                             }
                         }
                     }
+                    .accessibilityIdentifier("field.rows")
                 }
+                filterControl
                 if let onAdd {
                     HStack(spacing: 0) {
                         if let onArchive { footerIcon("archivebox", label: "Archive", action: onArchive) }
@@ -77,6 +144,57 @@ struct FieldView: View {
                 }
             }
         }
+    }
+
+    private var filterControl: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                    if let selection = filter.swipe(drag.translation) { filter = selection }
+                })
+                .accessibilityLabel("Quick filter")
+                .accessibilityValue(filter.title)
+                .accessibilityIdentifier("field.filter.grip")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment:
+                        if let selection = filter.swiping(up: true) { filter = selection }
+                    case .decrement:
+                        if let selection = filter.swiping(up: false) { filter = selection }
+                    @unknown default: break
+                    }
+                }
+            ForEach(FieldFilter.allCases, id: \.self) { option in
+                Button {
+                    filter = option
+                } label: {
+                    Text(option.title)
+                        .font(.subheadline.weight(filter == option ? .semibold : .regular))
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if filter == option {
+                                Capsule().fill(.primary.opacity(0.08)).padding(.vertical, 5)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(filter == option ? .isSelected : [])
+                .accessibilityIdentifier("field.filter.\(option.title)")
+            }
+        }
+        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .background(.background)
+        .overlay(alignment: .top) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Field filter")
     }
 
     private func footerIcon(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
