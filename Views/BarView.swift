@@ -285,6 +285,7 @@ enum GlassFieldSpace {
 
 enum GlassReflection: String {
     case edges, environment, individual, combined, map, optical
+    case diffuse, streaked, mixed
 
     static let current: Self = {
         #if DOAVOID_LAB
@@ -293,7 +294,7 @@ enum GlassReflection: String {
             return reflection
         }
         #endif
-        return .map
+        return .mixed
     }()
 
     var includesEnvironment: Bool { self == .environment || self == .combined }
@@ -396,13 +397,18 @@ private struct GlassOptics: View, Animatable {
     }
 
     private func drawReflections(in context: GraphicsContext, size: CGSize) {
-        if reflection == .map {
+        switch reflection {
+        case .diffuse, .streaked, .mixed:
+            drawAbstractReflection(in: context, size: size)
+            return
+        case .map:
             drawReflectionMap(in: context, size: size)
             return
-        }
-        if reflection == .optical {
+        case .optical:
             drawOpticalVariation(in: context, size: size)
             return
+        case .edges, .environment, .individual, .combined:
+            break
         }
 
         let width = size.width
@@ -429,6 +435,24 @@ private struct GlassOptics: View, Animatable {
                       radiusX: width * material.spread * 0.65, radiusY: min(14, size.height * 0.16),
                       opacity: opacity * 0.40)
         }
+    }
+
+    private func drawAbstractReflection(in context: GraphicsContext, size: CGSize) {
+        let name = "GlassReflection-" + reflection.rawValue
+        let map = context.resolve(Image(name))
+        var light = context
+        light.opacity = (0.35 + material.intensity * 0.38) * reflectionScale
+            * (1 - 0.28 * Double(compression))
+
+        // Sample one oversized image per pane. Identity controls the crop even when
+        // a pane moves within the Field. Tall panes reveal more of the same map.
+        let height = max(245, size.height * 1.27)
+        let horizontalOffset = (material.centerX - 0.62) * size.width * 0.70
+        let verticalAnchor = (material.centerY - 0.5) * 0.85
+        let top = (size.height - height) * (0.5 + verticalAnchor)
+        light.draw(map, in: CGRect(x: horizontalOffset - size.width * 0.18 - 4 * compression,
+                                   y: top + 4 * compression,
+                                   width: size.width * 1.35, height: height))
     }
 
     private func drawReflectionMap(in context: GraphicsContext, size: CGSize) {
