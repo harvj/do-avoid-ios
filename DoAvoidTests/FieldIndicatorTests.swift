@@ -2,6 +2,37 @@ import XCTest
 @testable import DoAvoid
 
 final class FieldIndicatorTests: XCTestCase {
+    func testDailyIndicatorUsesCurrentCivilDayAndRecordedCorrections() {
+        let instant = Date(timeIntervalSince1970: 1_735_689_600)
+        let today = CivilDay(containing: instant, in: CivilDay.utc)
+        var doing = DoAvoidItem(title: "Read", kind: .doItem, createdAt: instant, timeZone: CivilDay.utc)
+        var avoiding = DoAvoidItem(title: "Late caffeine", kind: .avoidItem, createdAt: instant, timeZone: CivilDay.utc)
+        func indicator(_ item: DoAvoidItem, on day: CivilDay = today, completed: Bool = false) -> FieldDailyIndicator {
+            FieldDailyIndicator(status: item.status(on: day), completed: completed)
+        }
+        XCTAssertEqual(indicator(doing), .pendingDo)
+        XCTAssertFalse(indicator(doing).showsSymbol)
+        doing.toggleMarked(on: today)
+        XCTAssertEqual(indicator(doing), .completedDo)
+        XCTAssertTrue(indicator(doing).showsSymbol)
+        XCTAssertEqual(indicator(doing, on: today.advanced(by: 1)), .pendingDo)
+        doing.toggleMarked(on: today)
+        XCTAssertEqual(indicator(doing), .pendingDo)
+        doing.recordOutcome(.successful, on: today, attempt: nil)
+        XCTAssertEqual(indicator(doing), .completedDo)
+
+        XCTAssertEqual(indicator(avoiding), .provisionalAvoid)
+        XCTAssertTrue(indicator(avoiding).accessibilityValue.contains("provisionally successful today"))
+        avoiding.toggleMarked(on: today)
+        XCTAssertEqual(indicator(avoiding), .violatedAvoid)
+        XCTAssertEqual(indicator(avoiding, on: today.advanced(by: 1)), .provisionalAvoid)
+        avoiding.recordOutcome(.pending, on: today, attempt: nil)
+        XCTAssertEqual(indicator(avoiding), .provisionalAvoid)
+        XCTAssertEqual(indicator(avoiding, completed: true), .complete)
+        XCTAssertFalse(indicator(avoiding, completed: true).showsSymbol)
+        XCTAssertTrue(indicator(avoiding, completed: true).accessibilityValue.contains("awaiting acknowledgment"))
+    }
+
     func testLevelLabelsFollowAllActiveThresholdsAndAwardedCompletion() {
         let target = TargetLifetime.thirty
         var position = ProgressionPosition()

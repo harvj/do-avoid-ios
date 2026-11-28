@@ -87,6 +87,7 @@ struct FieldView: View {
     let items: [DoAvoidItem]
     let day: CivilDay
     @Binding var filter: FieldFilter
+    @Environment(\.dynamicTypeSize) private var textSize
     var display = FieldDisplay()
     var onAdd: (() -> Void)?
     var onDisplaySettings: (() -> Void)?
@@ -95,12 +96,10 @@ struct FieldView: View {
     let onToggle: (UUID) -> Void
 
     var body: some View {
-        GeometryReader { geometry in
-            let visible = FieldRow.ordered(items, on: day, filter: filter)
-            let available = geometry.size.height - (onAdd == nil ? 44 : 120)
-            let rowHeight = max(90, available / CGFloat(max(1, visible.count)))
-
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            GeometryReader { geometry in
+                let visible = FieldRow.ordered(items, on: day, filter: filter)
+                let rowHeight = max(90, geometry.size.height / CGFloat(max(1, visible.count)))
                 if visible.isEmpty && filter == .all {
                     EmptyStateView()
                 } else if visible.isEmpty {
@@ -123,78 +122,108 @@ struct FieldView: View {
                     }
                     .accessibilityIdentifier("field.rows")
                 }
-                filterControl
-                if let onAdd {
-                    HStack(spacing: 0) {
-                        if let onArchive { footerIcon("archivebox", label: "Archive", action: onArchive) }
-                        Button(action: onAdd) {
-                            Text("Add New +")
-                                .font(.system(.title, design: .rounded).weight(.semibold))
-                                .textCase(.uppercase)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity, minHeight: 76)
-                                .contentShape(Rectangle())
-                        }
-                        if let onDisplaySettings {
-                            footerIcon("slider.horizontal.3", label: "Field display settings", action: onDisplaySettings)
-                        }
+            }
+            filterControl
+            if let onAdd {
+                HStack(spacing: 0) {
+                    if let onArchive { footerIcon("archivebox", label: "Archive", action: onArchive) }
+                    Button(action: onAdd) {
+                        Text("Add New +")
+                            .font(.system(.title, design: .rounded).weight(.semibold))
+                            .textCase(.uppercase)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 76)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .background(.background)
+                    if let onDisplaySettings {
+                        footerIcon("slider.horizontal.3", label: "Field display settings", action: onDisplaySettings)
+                    }
                 }
+                .buttonStyle(.plain)
+                .background(.background)
             }
         }
     }
 
     private var filterControl: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "arrow.up.arrow.down")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                    if let selection = filter.swipe(drag.translation) { filter = selection }
-                })
-                .accessibilityLabel("Quick filter")
-                .accessibilityValue(filter.title)
-                .accessibilityIdentifier("field.filter.grip")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment:
-                        if let selection = filter.swiping(up: true) { filter = selection }
-                    case .decrement:
-                        if let selection = filter.swiping(up: false) { filter = selection }
-                    @unknown default: break
+        Group {
+            if textSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    singleFilterRow
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(spacing: 2) {
+                        HStack(spacing: 6) {
+                            swipeGrip
+                            filterButton(.all)
+                        }
+                        HStack(spacing: 10) {
+                            filterButton(.dos)
+                            filterButton(.avoids)
+                        }
                     }
                 }
-            ForEach(FieldFilter.allCases, id: \.self) { option in
-                Button {
-                    filter = option
-                } label: {
-                    Text(option.title)
-                        .font(.subheadline.weight(filter == option ? .semibold : .regular))
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background {
-                            if filter == option {
-                                Capsule().fill(.primary.opacity(0.08)).padding(.vertical, 5)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(filter == option ? .isSelected : [])
-                .accessibilityIdentifier("field.filter.\(option.title)")
+            } else {
+                singleFilterRow
             }
         }
-        .frame(maxWidth: 300)
+        .frame(maxWidth: textSize.isAccessibilitySize ? .infinity : 300)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 8)
         .background(.background)
         .overlay(alignment: .top) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Field filter")
+    }
+
+    private var singleFilterRow: some View {
+        HStack(spacing: textSize.isAccessibilitySize ? 10 : 2) {
+            swipeGrip
+            ForEach(FieldFilter.allCases, id: \.self) { filterButton($0) }
+        }
+    }
+
+    private var swipeGrip: some View {
+        Image(systemName: "arrow.up.arrow.down")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                if let selection = filter.swipe(drag.translation) { filter = selection }
+            })
+            .accessibilityLabel("Quick filter")
+            .accessibilityValue(filter.title)
+            .accessibilityIdentifier("field.filter.grip")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    if let selection = filter.swiping(up: true) { filter = selection }
+                case .decrement:
+                    if let selection = filter.swiping(up: false) { filter = selection }
+                @unknown default: break
+                }
+            }
+    }
+
+    private func filterButton(_ option: FieldFilter) -> some View {
+        Button {
+            filter = option
+        } label: {
+            Text(option.title)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if filter == option {
+                        Capsule().fill(.primary.opacity(0.08)).padding(.vertical, 3)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(filter == option ? .isSelected : [])
+        .accessibilityIdentifier("field.filter.\(option.title)")
     }
 
     private func footerIcon(_ icon: String, label: String, action: @escaping () -> Void) -> some View {

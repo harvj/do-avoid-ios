@@ -2,6 +2,40 @@ import XCTest
 
 final class FieldInteractionTests: XCTestCase {
     @MainActor
+    func testDailyStatusAndGoldAccessibilityThroughNativeInteractions() throws {
+        let app = try launch()
+        let dos = app.buttons["field.filter.DOs"]
+        XCTAssertTrue(dos.waitForExistence(timeout: 5))
+        dos.tap()
+        func bar(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", title))
+                .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+        }
+        let doing = bar("Read now")
+        let originalFrame = doing.frame
+        XCTAssertTrue((doing.value as? String)?.contains("not yet completed") == true)
+        doing.tap()
+        XCTAssertTrue((doing.value as? String)?.contains("completed today") == true)
+        XCTAssertEqual(doing.frame, originalFrame)
+        doing.tap()
+        XCTAssertTrue((doing.value as? String)?.contains("not yet completed") == true)
+
+        let gold = bar("Gold Do")
+        XCTAssertTrue((gold.value as? String)?.contains("awaiting acknowledgment") == true)
+        gold.tap()
+        XCTAssertTrue(app.buttons["Acknowledge and archive"].waitForExistence(timeout: 4))
+        app.buttons["Done"].tap()
+
+        app.buttons["field.filter.AVOIDs"].tap()
+        let avoiding = bar("Avoid example 11")
+        XCTAssertTrue((avoiding.value as? String)?.contains("provisionally successful today") == true)
+        avoiding.tap()
+        XCTAssertTrue((avoiding.value as? String)?.contains("violated today") == true)
+        avoiding.tap()
+        XCTAssertTrue((avoiding.value as? String)?.contains("provisionally successful today") == true)
+    }
+
+    @MainActor
     func testBoundedSwipesChangeFiltersAndFieldScrollDoesNot() throws {
         let app = try launch()
         let all = app.buttons["field.filter.All"]

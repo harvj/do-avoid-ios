@@ -6,6 +6,35 @@ enum FieldLevelLabel {
     }
 }
 
+enum FieldDailyIndicator: Equatable {
+    case pendingDo, completedDo, provisionalAvoid, violatedAvoid, complete
+
+    init(status: DailyStatus, completed: Bool) {
+        if completed {
+            self = .complete
+            return
+        }
+        switch status {
+        case .completed: self = .completedDo
+        case .successful: self = .provisionalAvoid
+        case .violated: self = .violatedAvoid
+        case .neutral, .outsideLifetime: self = .pendingDo
+        }
+    }
+
+    var accessibilityValue: String {
+        switch self {
+        case .pendingDo: return "DO unmarked today, not yet completed"
+        case .completedDo: return "DO completed today"
+        case .provisionalAvoid: return "AVOID provisionally successful today"
+        case .violatedAvoid: return "AVOID violated today"
+        case .complete: return "Level 7, complete, trophy earned, awaiting acknowledgment"
+        }
+    }
+
+    var showsSymbol: Bool { self != .pendingDo && self != .complete }
+}
+
 struct BarView: View {
     let item: DoAvoidItem
     let projection: LifecycleProjection
@@ -14,19 +43,20 @@ struct BarView: View {
     let onToggle: () -> Void
     var onDetails: (() -> Void)?
 
-    private var status: DailyStatus { item.status(on: day) }
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var daily: FieldDailyIndicator {
+        FieldDailyIndicator(status: item.status(on: day), completed: projection.completed)
+    }
+    private var statusDiameter: CGFloat { textSize.isAccessibilitySize ? 34 : 32 }
     private var ink: Color { ProgressionSkin.ink(for: item.kind, level: projection.level) }
     private var type: String { item.kind == .doItem ? "DO" : "AVOID" }
     private var provisional: Bool { display.provisional && projection.provisionalDays > 0 && !projection.completed }
     private var previous: Bool { display.previous && item.previousTrophies > 0 }
     private var forecast: ProgressionForecast? { display.clocks ? projection.forecast : nil }
-    private var titleInset: CGFloat {
-        if display.labels && projection.completed { return 76 }
-        return display.labels || forecast != nil || projection.completed || onDetails != nil ? 52 : 12
-    }
     private var accessibleStatus: String {
-        if projection.completed { return "Level 7, complete, trophy earned" }
-        var values = ["Level \(projection.level)", status.label]
+        if projection.completed { return daily.accessibilityValue }
+        var values = ["Level \(projection.level)", daily.accessibilityValue]
         if provisional { values.append("Includes provisional avoidance") }
         if display.clocks, let forecast {
             if let days = forecast.days {
@@ -41,64 +71,47 @@ struct BarView: View {
     }
 
     var body: some View {
-        Button {
-            if projection.completed { onDetails?() } else { onToggle() }
-        } label: {
-            VStack(spacing: 5) {
-                Text(item.title)
-                    .font(.system(.title, design: .rounded).weight(.semibold))
-                    .textCase(.uppercase)
-                    .multilineTextAlignment(.center)
-                if !projection.completed && (status == .completed || status == .violated) {
-                    Image(systemName: status.symbol)
+        HStack(spacing: 0) {
+            Button {
+                if projection.completed { onDetails?() } else { onToggle() }
+            } label: {
+                HStack(spacing: textSize.isAccessibilitySize ? 4 : 6) {
+                    if display.labels || provisional || previous { helperColumn }
+                    statusColumn
+                    Text(item.title)
+                        .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
+                        .textCase(.uppercase)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    if projection.completed {
+                        Image(systemName: "trophy.fill")
+                            .font(.body.weight(.semibold))
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                            .frame(width: 34)
+                    } else if let forecast {
+                        clock(forecast)
+                    } else {
+                        Color.clear.frame(width: 34, height: 34)
+                    }
                 }
+                .padding(.leading, textSize.isAccessibilitySize ? 8 : 12)
+                .padding(.trailing, onDetails == nil ? 12 : 0)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 15)
-            .padding(.horizontal, titleInset)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(display.labels ? "\(type), \(item.title)" : item.title)
-        .accessibilityValue(accessibleStatus)
-        .accessibilityHint(projection.completed ? "Opens completion details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
-        .overlay(alignment: .topLeading) {
-            if display.labels {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(type)
-                        .font(.system(.caption2, design: .rounded).weight(.bold))
-                        .tracking(0.8)
-                    Text(FieldLevelLabel.text(for: projection))
-                        .font(.system(.caption2, design: .rounded).monospacedDigit())
-                }
-                    .fixedSize()
-                    .dynamicTypeSize(...DynamicTypeSize.large)
-                    .padding(12)
-                    .accessibilityHidden(true)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if projection.completed {
-                Image(systemName: "trophy.fill").font(.body.weight(.semibold)).padding(13)
-                    .accessibilityHidden(true)
-            } else if let forecast {
-                clock(forecast).padding(10).accessibilityHidden(true)
-            }
-        }
-        .overlay(alignment: .bottomLeading) {
-            HStack(spacing: 7) {
-                if provisional { Image(systemName: "circle.dotted") }
-                if previous { Image(systemName: "trophy") }
-            }
-            .font(.caption.weight(.semibold))
-            .padding(12)
-            .accessibilityHidden(true)
-        }
-        .overlay(alignment: .bottomTrailing) {
+            .buttonStyle(.plain)
+            .accessibilityLabel(display.labels ? "\(type), \(item.title)" : item.title)
+            .accessibilityValue(accessibleStatus)
+            .accessibilityHint(projection.completed ? "Opens completion details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
+
             if let onDetails {
                 Button(action: onDetails) {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -108,6 +121,53 @@ struct BarView: View {
         }
         .foregroundStyle(ink)
         .background(ProgressionSkin.fill(for: item.kind, level: projection.level))
+    }
+
+    private var helperColumn: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if display.labels {
+                Text(type)
+                    .font(.system(.caption2, design: .rounded).weight(.bold))
+                    .tracking(0.8)
+                // Reserve the widest label so an award cannot move the title.
+                Text("COMPLETE")
+                    .hidden()
+                    .overlay(alignment: .leading) { Text(FieldLevelLabel.text(for: projection)) }
+                    .font(.system(.caption2, design: .rounded).monospacedDigit())
+            }
+            if provisional || previous {
+                HStack(spacing: 4) {
+                    if provisional { Image(systemName: "circle.dotted") }
+                    if previous { Image(systemName: "trophy") }
+                }
+                .font(.caption2.weight(.semibold))
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityHidden(true)
+    }
+
+    private var statusColumn: some View {
+        ZStack {
+            if daily.showsSymbol {
+                let violation = daily == .violatedAvoid
+                let ink = daily == .completedDo
+                    ? Color(.sRGB, red: 22 / 255, green: 128 / 255, blue: 68 / 255)
+                    : Color(.sRGB, red: 181 / 255, green: 139 / 255, blue: 0)
+
+                Circle()
+                    .fill(violation ? Color(.sRGB, red: 200 / 255, green: 63 / 255, blue: 67 / 255) : .white)
+                    .overlay {
+                        Circle().strokeBorder(violation ? .white : .black.opacity(0.40), lineWidth: 1)
+                    }
+                Image(systemName: violation ? "xmark" : "checkmark")
+                    .font(.system(size: statusDiameter * 0.46, weight: .heavy))
+                    .foregroundStyle(violation ? .white : ink)
+            }
+        }
+        .frame(width: statusDiameter, height: statusDiameter)
+        .accessibilityHidden(true)
     }
 
     private func clock(_ forecast: ProgressionForecast) -> some View {
