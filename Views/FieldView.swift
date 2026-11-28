@@ -1,41 +1,46 @@
 import SwiftUI
 
+struct FieldDisplay {
+    var labels = true
+    var clocks = true
+    var provisional = true
+    var previous = true
+}
+
 struct FieldIndicatorSettings: DynamicProperty {
-    @AppStorage private var typeLabels: Bool
-    @AppStorage private var clocks: Bool
+    @AppStorage var showsTypeLabels: Bool
+    @AppStorage var showsClocks: Bool
+    @AppStorage var showsProvisional: Bool
+    @AppStorage var showsPrevious: Bool
 
     init(store: UserDefaults? = nil) {
-        _typeLabels = AppStorage(wrappedValue: true, "field.showsTypeLabels", store: store)
-        _clocks = AppStorage(wrappedValue: true, "field.showsClocks", store: store)
+        _showsTypeLabels = AppStorage(wrappedValue: true, "field.showsTypeLabels", store: store)
+        _showsClocks = AppStorage(wrappedValue: true, "field.showsClocks", store: store)
+        _showsProvisional = AppStorage(wrappedValue: true, "field.showsProvisional", store: store)
+        _showsPrevious = AppStorage(wrappedValue: true, "field.showsPrevious", store: store)
     }
 
-    var showsTypeLabels: Bool {
-        get { typeLabels }
-        nonmutating set { typeLabels = newValue }
-    }
-
-    var showsClocks: Bool {
-        get { clocks }
-        nonmutating set { clocks = newValue }
+    var display: FieldDisplay {
+        FieldDisplay(labels: showsTypeLabels, clocks: showsClocks,
+                     provisional: showsProvisional, previous: showsPrevious)
     }
 }
 
 struct FieldView: View {
     let items: [DoAvoidItem]
     let day: CivilDay
-    var skin = ProgressionSkin()
-    var projection: (DoAvoidItem, CivilDay) -> Progression? = { _, _ in nil }
-    var showsTypeLabels = true
-    var showsClocks = true
+    var display = FieldDisplay()
     var onAdd: (() -> Void)?
     var onDisplaySettings: (() -> Void)?
+    var onArchive: (() -> Void)?
+    var onDetails: ((UUID) -> Void)?
     let onToggle: (UUID) -> Void
 
     var body: some View {
         GeometryReader { geometry in
-            let visible = items.filter { $0.createdDay <= day }
+            let visible = items.filter { !$0.isRetired && $0.lifecycle.start <= day }
             let available = geometry.size.height - (onAdd == nil ? 0 : 76)
-            let rowHeight = max(84, available / CGFloat(max(1, visible.count)))
+            let rowHeight = max(90, available / CGFloat(max(1, visible.count)))
 
             VStack(spacing: 0) {
                 if visible.isEmpty {
@@ -44,35 +49,17 @@ struct FieldView: View {
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(visible) { item in
-                                let progression = projection(item, day)
-                                Button {
-                                    onToggle(item.id)
-                                } label: {
-                                    BarView(
-                                        title: item.title,
-                                        color: skin.fill(for: item.kind, progression: progression),
-                                        status: item.status(on: day),
-                                        progression: progression,
-                                        archived: item.isRetired,
-                                        kind: showsTypeLabels ? item.kind : nil,
-                                        forecast: showsClocks ? ProgressionForecast.estimate(for: item, on: day) : nil,
-                                        showsForecastUnavailable: showsClocks && !item.isRetired
-                                    )
+                                BarView(item: item, projection: item.projection(on: day), day: day, display: display,
+                                        onToggle: { onToggle(item.id) },
+                                        onDetails: onDetails.map { action in { action(item.id) } })
                                     .frame(minHeight: rowHeight)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(item.isRetired)
-                                Divider()
                             }
                         }
                     }
                 }
-
                 if let onAdd {
                     HStack(spacing: 0) {
-                        if onDisplaySettings != nil {
-                            Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
-                        }
+                        if let onArchive { footerIcon("archivebox", label: "Archive", action: onArchive) }
                         Button(action: onAdd) {
                             Text("Add New +")
                                 .font(.system(.title, design: .rounded).weight(.semibold))
@@ -82,13 +69,7 @@ struct FieldView: View {
                                 .contentShape(Rectangle())
                         }
                         if let onDisplaySettings {
-                            Button(action: onDisplaySettings) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.body.weight(.medium))
-                                    .frame(width: 48, height: 48)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Field display settings")
+                            footerIcon("slider.horizontal.3", label: "Field display settings", action: onDisplaySettings)
                         }
                     }
                     .buttonStyle(.plain)
@@ -96,5 +77,15 @@ struct FieldView: View {
                 }
             }
         }
+    }
+
+    private func footerIcon(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.body.weight(.medium))
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
 }

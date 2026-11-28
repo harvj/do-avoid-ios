@@ -22,6 +22,8 @@ struct ContentView: View {
 
     @State private var appMode: AppMode = .field
     @State private var showsFieldSettings = false
+    @State private var showsArchive = false
+    @State private var details: DoAvoidItem?
     private var indicators = FieldIndicatorSettings()
     #if DOAVOID_LAB
     @State private var showsLab = ProcessInfo.processInfo.arguments.contains("--progression-lab")
@@ -75,8 +77,14 @@ struct ContentView: View {
                         Toggle("Progression clocks", isOn: Binding(
                             get: { indicators.showsClocks }, set: { indicators.showsClocks = $0 }
                         ))
+                        Toggle("Provisional avoidance", isOn: Binding(
+                            get: { indicators.showsProvisional }, set: { indicators.showsProvisional = $0 }
+                        ))
+                        Toggle("Previous trophies", isOn: Binding(
+                            get: { indicators.showsPrevious }, set: { indicators.showsPrevious = $0 }
+                        ))
                     } footer: {
-                        Text("The clocks estimate days to the next milestone. Do assumes a completion each day starting tomorrow. Avoid assumes no further violations. A dash means there is no next milestone to estimate.")
+                        Text("Clocks estimate successful days to the next level. A dotted ring includes provisional avoidance. A dash means completion is waiting for confirmation.")
                     }
                 }
                 .navigationTitle("Field display")
@@ -86,6 +94,22 @@ struct ContentView: View {
                         Button("Done") { showsFieldSettings = false }
                     }
                 }
+            }
+        }
+        .sheet(item: $details) { item in
+            NavigationStack {
+                ItemDetailsView(store: store, itemID: item.id)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { details = nil } }
+                    }
+            }
+        }
+        .sheet(isPresented: $showsArchive) {
+            NavigationStack {
+                ItemArchiveView(store: store)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showsArchive = false } }
+                    }
             }
         }
         .alert(item: $store.notice) { notice in
@@ -105,8 +129,9 @@ struct ContentView: View {
                 )
             }
         }
+        .onAppear { if scenePhase == .active { store.foreground() } }
         .onChange(of: scenePhase) { phase in
-            if phase == .active { store.refreshToday() }
+            if phase == .active { store.foreground() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             store.refreshToday()
@@ -122,9 +147,10 @@ struct ContentView: View {
         } else {
             switch appMode {
             case .field:
-                FieldView(items: store.items, day: store.today, showsTypeLabels: indicators.showsTypeLabels,
-                          showsClocks: indicators.showsClocks, onAdd: openCreate,
-                          onDisplaySettings: { showsFieldSettings = true }) { id in
+                FieldView(items: store.items, day: store.today, display: indicators.display, onAdd: openCreate,
+                          onDisplaySettings: { showsFieldSettings = true },
+                          onArchive: { showsArchive = true },
+                          onDetails: { id in details = store.items.first { $0.id == id } }) { id in
                     store.toggleToday(for: id)
                 }
             case .create:

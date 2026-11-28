@@ -16,22 +16,25 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     let createdDay: CivilDay
     private(set) var entries: [CivilDay: DayEntry]
     var isRetired: Bool
+    var lifecycle: ItemLifecycle
+    private(set) var pastLifecycles: [PastLifecycle]
 
     init(
         title: String,
         kind: DoAvoidKind,
         createdAt: Date = Date(),
-        timeZone: TimeZone = .autoupdatingCurrent
+        timeZone: TimeZone = .autoupdatingCurrent,
+        target: TargetLifetime = .standard
     ) {
         self.init(
             id: UUID(), title: title, kind: kind, createdAt: createdAt,
-            createdDay: CivilDay(containing: createdAt, in: timeZone), entries: [:], isRetired: false
+            createdDay: CivilDay(containing: createdAt, in: timeZone), entries: [:], isRetired: false, target: target
         )
     }
 
     init(
         id: UUID, title: String, kind: DoAvoidKind, createdAt: Date,
-        createdDay: CivilDay, entries: [CivilDay: DayEntry], isRetired: Bool
+        createdDay: CivilDay, entries: [CivilDay: DayEntry], isRetired: Bool, target: TargetLifetime = .standard
     ) {
         self.id = id
         self.title = title
@@ -40,10 +43,12 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         self.createdDay = createdDay
         self.entries = entries
         self.isRetired = isRetired
+        lifecycle = ItemLifecycle(start: createdDay, target: target)
+        pastLifecycles = []
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, kind, createdAt, createdDay, entries, isRetired
+        case id, title, kind, createdAt, createdDay, entries, isRetired, lifecycle, pastLifecycles
     }
 
     init(from decoder: Decoder) throws {
@@ -68,6 +73,45 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
             entries: entries,
             isRetired: try container.decode(Bool.self, forKey: .isRetired)
         )
+        if decoder.userInfo[.requiresLifecycle] as? Bool == true {
+            lifecycle = try container.decode(ItemLifecycle.self, forKey: .lifecycle)
+            pastLifecycles = try container.decode([PastLifecycle].self, forKey: .pastLifecycles)
+            guard lifecycle.start >= createdDay,
+                  Self.valid(lifecycle),
+                  (!isRetired || lifecycle.trophy == nil || lifecycle.trophy?.acknowledgedOn != nil),
+                  (isRetired || lifecycle.closedOn == nil),
+                  kind == .avoidItem || !records.contains(where: { $0.avoidConfirmed != nil }) else {
+                throw DecodingError.dataCorruptedError(forKey: .lifecycle, in: container, debugDescription: "Invalid lifecycle")
+            }
+            var start = createdDay
+            for past in pastLifecycles {
+                guard past.lifecycle.start >= start, let end = past.lifecycle.closedOn,
+                      end <= lifecycle.start, Self.valid(past.lifecycle),
+                      Set(past.entries.map(\.day)).count == past.entries.count,
+                      past.entries.allSatisfy({ ids.insert($0.id).inserted }) else {
+                    throw DecodingError.dataCorruptedError(forKey: .pastLifecycles, in: container, debugDescription: "Invalid past lifecycle")
+                }
+                start = end
+            }
+            guard lifecycle.start >= start else {
+                throw DecodingError.dataCorruptedError(forKey: .lifecycle, in: container, debugDescription: "Overlapping lifecycles")
+            }
+        } else {
+            lifecycle = try container.decodeIfPresent(ItemLifecycle.self, forKey: .lifecycle) ?? lifecycle
+            pastLifecycles = try container.decodeIfPresent([PastLifecycle].self, forKey: .pastLifecycles) ?? []
+        }
+    }
+
+    private static func valid(_ lifecycle: ItemLifecycle) -> Bool {
+        if let end = lifecycle.closedOn, end < lifecycle.start { return false }
+        if let trophy = lifecycle.trophy {
+            if trophy.earnedOn < lifecycle.start { return false }
+            if let end = lifecycle.closedOn, end < trophy.earnedOn { return false }
+            if let acknowledged = trophy.acknowledgedOn {
+                return acknowledged >= trophy.earnedOn && acknowledged == lifecycle.closedOn
+            }
+        }
+        return true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -79,19 +123,32 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         try container.encode(createdDay, forKey: .createdDay)
         try container.encode(allEntriesSorted, forKey: .entries)
         try container.encode(isRetired, forKey: .isRetired)
+        try container.encode(lifecycle, forKey: .lifecycle)
+        try container.encode(pastLifecycles, forKey: .pastLifecycles)
     }
 
     var allEntriesSorted: [DayEntry] {
         entries.values.sorted { $0.day < $1.day }
     }
 
-    var markedDays: Int {
-        entries.values.filter { $0.isMarked }.count
-    }
+    var previousTrophies: Int { pastLifecycles.filter { $0.lifecycle.trophy != nil }.count }
 
     func status(on day: CivilDay) -> DailyStatus {
         let entry = entries[day]
-        guard entry != nil || day >= createdDay else { return .outsideLifetime }
+        guard entry != nil || day >= lifecycle.start else { return .outsideLifetime }
+        return status(for: entry)
+    }
+
+    func timelineStatus(on day: CivilDay) -> DailyStatus {
+        if let entry = entries[day] { return status(for: entry) }
+        if day >= lifecycle.start && day <= (lifecycle.closedOn ?? day) { return status(for: nil) }
+        if let attempt = pastLifecycles.last(where: { $0.lifecycle.start <= day && day <= ($0.lifecycle.closedOn ?? day) }) {
+            return status(for: attempt.entries.first { $0.day == day })
+        }
+        return .outsideLifetime
+    }
+
+    private func status(for entry: DayEntry?) -> DailyStatus {
         let marked = entry?.isMarked ?? false
         switch kind {
         case .doItem: return marked ? .completed : .neutral
@@ -102,44 +159,72 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     mutating func toggleMarked(on day: CivilDay) {
         var entry = entries[day] ?? DayEntry(day: day)
         entry.isMarked.toggle()
+        if kind == .avoidItem { entry.avoidConfirmed = nil }
         entries[day] = entry
     }
 
     mutating func updateEntry(on day: CivilDay, isMarked: Bool, note: String?, count: Int?) {
+        let confirmation = isMarked ? nil : entries[day]?.avoidConfirmed
         entries[day] = DayEntry(
-            id: entries[day]?.id ?? UUID(), day: day, isMarked: isMarked, note: note, count: count
+            id: entries[day]?.id ?? UUID(), day: day, isMarked: isMarked, note: note,
+            count: count, avoidConfirmed: confirmation
         )
+    }
+
+    mutating func recordOutcome(_ outcome: DailyOutcome, on day: CivilDay, attempt: Int?) {
+        if let attempt {
+            let index = pastLifecycles[attempt].entries.firstIndex { $0.day == day }
+            var entry = index.map { pastLifecycles[attempt].entries[$0] } ?? DayEntry(day: day)
+            apply(outcome, to: &entry)
+            if let index {
+                pastLifecycles[attempt].entries[index] = entry
+            } else {
+                pastLifecycles[attempt].entries.append(entry)
+                pastLifecycles[attempt].entries.sort { $0.day < $1.day }
+            }
+        } else {
+            var entry = entries[day] ?? DayEntry(day: day)
+            apply(outcome, to: &entry)
+            entries[day] = entry
+        }
+    }
+
+    private func apply(_ outcome: DailyOutcome, to entry: inout DayEntry) {
+        if kind == .doItem {
+            entry.isMarked = outcome == .successful
+        } else {
+            entry.isMarked = outcome == .unsuccessful
+            entry.avoidConfirmed = entry.isMarked || outcome == .pending ? nil : outcome == .successful
+        }
+    }
+
+    mutating func awardIfEligible(on day: CivilDay) {
+        guard !isRetired, lifecycle.trophy == nil, let earned = projection(on: day).eligibleOn else { return }
+        lifecycle.trophy = CompletionTrophy(earnedOn: earned)
+    }
+
+    mutating func archive(on day: CivilDay) {
+        if let earned = lifecycle.trophy?.earnedOn {
+            let acknowledgment = max(day, earned)
+            lifecycle.trophy?.acknowledgedOn = acknowledgment
+            lifecycle.closedOn = acknowledgment
+        } else {
+            lifecycle.closedOn = max(day, lifecycle.start)
+        }
+        isRetired = true
+    }
+
+    mutating func reactivate(on day: CivilDay, target: TargetLifetime) {
+        let start = max(day, lifecycle.closedOn ?? lifecycle.start)
+        var closed = lifecycle
+        closed.closedOn = closed.closedOn ?? start
+        pastLifecycles.append(PastLifecycle(lifecycle: closed, entries: allEntriesSorted))
+        entries = [:]
+        lifecycle = ItemLifecycle(start: start, target: target)
+        isRetired = false
     }
 }
 
-extension DoAvoidItem {
-    static let doCycleLength = 40
-
-    var progressUnits: Int {
-        kind == .doItem ? markedDays : 0
-    }
-
-    var completedCycles: Int { progressUnits / Self.doCycleLength }
-    var targetPhase: Int { progressUnits % Self.doCycleLength }
-
-    func missedDays(until day: CivilDay) -> Int {
-        guard day >= createdDay else { return 0 }
-        let recordedDays = entries.keys.filter { $0 >= createdDay && $0 <= day }.count
-        return createdDay.distance(to: day) + 1 - recordedDays
-    }
-
-    // Existing prototype thresholds. P0.3 discovery will evaluate candidate rules separately.
-    func avoidState(asOf day: CivilDay) -> AvoidState {
-        guard kind == .avoidItem else { return .solid }
-        return AvoidState(elapsed: daysSinceViolationOrCreation(asOf: day))
-    }
-
-    func daysSinceViolationOrCreation(asOf day: CivilDay) -> Int {
-        let lastViolation = entries.values.filter { $0.isMarked && $0.day <= day }.map(\.day).max()
-        return max(0, (lastViolation ?? createdDay).distance(to: day))
-    }
-
-    mutating func checkForRetirement(asOf day: CivilDay) {
-        if avoidState(asOf: day) == .overgrown { isRetired = true }
-    }
+extension CodingUserInfoKey {
+    static let requiresLifecycle = Self(rawValue: "requiresLifecycle")!
 }

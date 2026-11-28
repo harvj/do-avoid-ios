@@ -53,7 +53,7 @@ struct CivilDay: Codable, Hashable, Comparable {
         DateComponents(year: stamp / 10_000, month: stamp / 100 % 100, day: stamp % 100)
     }
 
-    private var utcDate: Date {
+    var utcDate: Date {
         Self.utcCalendar.date(from: components)!
     }
 

@@ -29,7 +29,7 @@ final class PersistenceStoreTests: XCTestCase {
         item.updateEntry(on: day, isMarked: true, note: "A note", count: -1)
         let bytes = try persistence.save([item], replacing: initial.primary)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
-        XCTAssertEqual(json["version"] as? Int, 1)
+        XCTAssertEqual(json["version"] as? Int, 2)
         XCTAssertEqual(try persistence.load().items, [item])
     }
 
@@ -135,11 +135,11 @@ final class PersistenceStoreTests: XCTestCase {
 
     func testUnsupportedVersionDoesNotFallBackOrOverwriteNewerBackup() throws {
         let current = try persistence.save([], replacing: nil)
-        let future = Data(#"{"version":2,"items":[]}"#.utf8)
+        let future = Data(#"{"version":3,"items":[]}"#.utf8)
         try current.write(to: backup)
         try future.write(to: primary)
         XCTAssertThrowsError(try persistence.load()) {
-            guard case PersistenceStore.Failure.unsupportedVersion(2) = $0 else {
+            guard case PersistenceStore.Failure.unsupportedVersion(3) = $0 else {
                 return XCTFail("Unexpected error: \($0)")
             }
         }

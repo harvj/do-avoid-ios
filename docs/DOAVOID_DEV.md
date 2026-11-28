@@ -65,28 +65,11 @@ xcrun simctl install booted DerivedData/DevSim/Build/Products/DevRelease-iphones
 xcrun simctl launch booted com.jimharvey.DoAvoid.dev
 ```
 
-Tap **Progression Lab** at the top. Choose an individual scenario or **All items**, then select **Field** or **Timeline**. Scrub the date from two years before the fixed reference day through six months after, or use the arrows for one-day steps. Tap a Field bar to toggle that day's simulated mark. The Timeline uses the same history and projects each cell at its column's day. Swipe horizontally to see more days. **Tune** changes activity window, momentum horizon, maturation thresholds, palette and intensity. It also restores the fixtures and jumps directly to the lifecycle example's archived and reactivated periods. Closing the lab discards the session.
-
-For reproducible simulator captures, relaunch the app with these arguments. Use `xcrun simctl io booted screenshot FILE.png` after the app opens.
+Tap **Progression Lab** in the Dev app. Choose a scenario, item type, and 30-, 60-, or 90-day target. Scrub the simulated date, toggle the current day's mark, or change yesterday’s mark. The day-by-day table shows the production calculation. Use the provisional Avoid scenario for reconciliation and the ideal scenario to try trophy acknowledgment and reactivation. Lab edits stay in memory.
 
 | Example | Launch arguments after bundle ID |
 | --- | --- |
-| Overview of nine histories | `--progression-lab --lab-all` |
-| Recovering Avoid, Timeline, teal/plum | `--progression-lab --lab-recovery --lab-momentum --lab-timeline` |
-| Mature item during an archive period | `--progression-lab --lab-archive` |
+| Five-day Do setback | `--progression-lab --lab-setback` |
+| Recovery with day-by-day table | `--progression-lab --lab-recovered` |
 
-Review captures from the simulator show the [Field overview](lab-previews/field.png), [recovering Avoid timeline](lab-previews/timeline.png), and [archived item](lab-previews/archived.png).
-
-## Candidate behavior and open questions
-
-- **Recent activity** uses a rolling window. More Do completions raise strength. More Avoid violations lower it. Old activity falls out of the window.
-- **Momentum** weights recent marks more heavily. Do strength decays as completions age. Avoid violations reduce strength and their effects fade over the selected recovery horizon. Overlapping violations can compound.
-- **Maturation** currently depends on configurable age and strength. The lifecycle fixture adds a temporary archive interval for review. The skin maps strength to opacity and uses symbols and accessibility labels for daily status, with a separate maturation cue.
-
-Compare rolling-window steps with gradual momentum. Decide whether implicit Avoid success alone can mature an item, whether maturation should survive inactivity, whether archive time should pause decay, how reactivation should resume a cycle, and how strongly color should signal these distinctions. Review light and dark appearance, accessibility, and small-phone Timeline navigation before choosing a default.
-
-P0.2 stores the latest archive flag and full daily history. Reconstructing archive/reactivation periods or explicit cycle starts would require dated lifecycle events. If review calls for them, propose an additive schema version with ordered events and stable IDs. Preserve old records and treat dates of pre-existing archive flags as unknown. Keep derived progression and skin values out of stored history until a reviewed requirement calls for persistent state.
-
-## Next assignment
-
-**On-device progression review and interaction refinement.** Complete the physical acceptance check with two local installs on the iPhone. Use the nine scenarios to review candidate rules and one default skin, then decide whether lifecycle needs a schema change. Finish the core inspection, editing and navigation workflows after that review.
+Recent activity and Momentum are documented as earlier experiments. P0.4 adopts the shared seven-state engine for both app builds. [Model and migration](design/progression-v0.1/model.md) · [Simulator evidence](design/progression-v0.1/) · [Previous lifecycle audit](progression/lifecycle-review-v0.1.md)

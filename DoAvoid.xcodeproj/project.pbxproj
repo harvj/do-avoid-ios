@@ -7,13 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A3100000000000000000A304 /* ItemDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A304 /* ItemDetailsView.swift */; };
 		A3100000000000000000A303 /* ProgressionSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A303 /* ProgressionSkin.swift */; };
 		A3100000000000000000A302 /* Progression.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A302 /* Progression.swift */; };
 		A3100000000000000000A301 /* ProgressionLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A301 /* ProgressionLab.swift */; };
 		381BA7B92F363E3A006A3371 /* AppStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381BA7B82F363E3A006A3371 /* AppStyle.swift */; };
 		384C0AF52F3259F000AD73BA /* DayEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384C0AF42F3259F000AD73BA /* DayEntry.swift */; };
 		384C0AF72F33D40900AD73BA /* DoAvoidKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384C0AF62F33D40900AD73BA /* DoAvoidKind.swift */; };
-		384C0AF92F33D43500AD73BA /* AvoidState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384C0AF82F33D43500AD73BA /* AvoidState.swift */; };
+		384C0AF92F33D43500AD73BA /* ItemLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384C0AF82F33D43500AD73BA /* ItemLifecycle.swift */; };
 		3850F4A02F2D810D000472EB /* DoAvoidApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3850F49F2F2D810D000472EB /* DoAvoidApp.swift */; };
 		3850F4A22F2D810D000472EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3850F4A12F2D810D000472EB /* ContentView.swift */; };
 		3850F4A42F2D810F000472EB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3850F4A32F2D810F000472EB /* Assets.xcassets */; };
@@ -41,13 +42,14 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A3000000000000000000A304 /* ItemDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailsView.swift; sourceTree = "<group>"; };
 		A3000000000000000000A303 /* ProgressionSkin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressionSkin.swift; sourceTree = "<group>"; };
 		A3000000000000000000A302 /* Progression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Progression.swift; sourceTree = "<group>"; };
 		A3000000000000000000A301 /* ProgressionLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressionLab.swift; sourceTree = "<group>"; };
 		381BA7B82F363E3A006A3371 /* AppStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStyle.swift; sourceTree = "<group>"; };
 		384C0AF42F3259F000AD73BA /* DayEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayEntry.swift; sourceTree = "<group>"; };
 		384C0AF62F33D40900AD73BA /* DoAvoidKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoAvoidKind.swift; sourceTree = "<group>"; };
-		384C0AF82F33D43500AD73BA /* AvoidState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvoidState.swift; sourceTree = "<group>"; };
+		384C0AF82F33D43500AD73BA /* ItemLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemLifecycle.swift; sourceTree = "<group>"; };
 		3850F49C2F2D810D000472EB /* DoAvoid.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DoAvoid.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3850F49F2F2D810D000472EB /* DoAvoidApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoAvoidApp.swift; sourceTree = "<group>"; };
 		3850F4A12F2D810D000472EB /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -94,6 +96,7 @@
 			isa = PBXGroup;
 			children = (
 				A3000000000000000000A303 /* ProgressionSkin.swift */,
+				A3000000000000000000A304 /* ItemDetailsView.swift */,
 				A3000000000000000000A301 /* ProgressionLab.swift */,
 				3866CE912F47BCA800A9FFA0 /* EmptyStateView.swift */,
 				3850F4C22F325074000472EB /* BarView.swift */,
@@ -112,7 +115,7 @@
 				3850F4AD2F2EDB47000472EB /* DoAvoidItem.swift */,
 				384C0AF42F3259F000AD73BA /* DayEntry.swift */,
 				384C0AF62F33D40900AD73BA /* DoAvoidKind.swift */,
-				384C0AF82F33D43500AD73BA /* AvoidState.swift */,
+				384C0AF82F33D43500AD73BA /* ItemLifecycle.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -276,6 +279,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A3100000000000000000A303 /* ProgressionSkin.swift in Sources */,
+				A3100000000000000000A304 /* ItemDetailsView.swift in Sources */,
 				A3100000000000000000A302 /* Progression.swift in Sources */,
 				A3100000000000000000A301 /* ProgressionLab.swift in Sources */,
 				3850F4C62F325074000472EB /* BarView.swift in Sources */,
@@ -286,7 +290,7 @@
 				384C0AF72F33D40900AD73BA /* DoAvoidKind.swift in Sources */,
 				3850F4A22F2D810D000472EB /* ContentView.swift in Sources */,
 				3850F4C72F325074000472EB /* CreateItemView.swift in Sources */,
-				384C0AF92F33D43500AD73BA /* AvoidState.swift in Sources */,
+				384C0AF92F33D43500AD73BA /* ItemLifecycle.swift in Sources */,
 				3850F4A02F2D810D000472EB /* DoAvoidApp.swift in Sources */,
 				3866CE922F47BCAC00A9FFA0 /* EmptyStateView.swift in Sources */,
 				3866CE7F2F476C5800A9FFA0 /* AppDirectories.swift in Sources */,

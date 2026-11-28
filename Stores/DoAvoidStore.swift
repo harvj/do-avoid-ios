@@ -28,13 +28,22 @@ final class DoAvoidStore: ObservableObject {
     @Published private(set) var items: [DoAvoidItem] = []
     @Published private(set) var loadError: String?
     @Published var notice: Notice?
-    @Published private(set) var today = CivilDay(containing: Date())
+    @Published private(set) var today: CivilDay
 
     private let persistence: PersistenceStore
+    private let now: () -> Date
+    private let timeZone: () -> TimeZone
     private var primary: Data?
 
-    init(persistence: PersistenceStore = PersistenceStore(baseDirectory: AppDirectories.applicationSupport())) {
+    init(
+        persistence: PersistenceStore = PersistenceStore(baseDirectory: AppDirectories.applicationSupport()),
+        now: @escaping () -> Date = Date.init,
+        timeZone: @escaping () -> TimeZone = { .autoupdatingCurrent }
+    ) {
         self.persistence = persistence
+        self.now = now
+        self.timeZone = timeZone
+        today = CivilDay(containing: now(), in: timeZone())
         reload()
     }
 
@@ -54,27 +63,52 @@ final class DoAvoidStore: ObservableObject {
     }
 
     func refreshToday() {
-        let current = CivilDay(containing: Date())
+        let current = CivilDay(containing: now(), in: timeZone())
         if current != today { today = current }
     }
 
+    func foreground() {
+        refreshToday()
+        let yesterday = today.advanced(by: -1)
+        var next = items
+        for index in next.indices where !next[index].isRetired && next[index].lifecycle.trophy == nil {
+            let entry = next[index].entries[yesterday]
+            if next[index].kind == .avoidItem, yesterday >= next[index].lifecycle.start,
+               entry?.isMarked != true, entry?.avoidConfirmed == nil {
+                next[index].recordOutcome(.successful, on: yesterday, attempt: nil)
+            }
+            next[index].awardIfEligible(on: today)
+        }
+        if next != items { commit(next) }
+    }
+
     @discardableResult
-    func createItem(title: String, kind: DoAvoidKind) -> Bool {
+    func createItem(title: String, kind: DoAvoidKind, target: TargetLifetime = .standard) -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return false }
-        return commit(items + [DoAvoidItem(title: title, kind: kind)])
+        refreshToday()
+        return commit(items + [DoAvoidItem(title: title, kind: kind, createdAt: now(), timeZone: timeZone(), target: target)])
     }
 
     @discardableResult
     func toggleToday(for itemID: UUID) -> Bool {
         refreshToday()
         let day = today
-        return updateItem(itemID) { $0.toggleMarked(on: day) }
+        guard let item = items.first(where: { $0.id == itemID }), !item.isRetired,
+              item.lifecycle.trophy == nil, day >= item.lifecycle.start else { return false }
+        return updateItem(itemID) {
+            $0.toggleMarked(on: day)
+            $0.awardIfEligible(on: day)
+        }
     }
 
     @discardableResult
     func updateEntry(for itemID: UUID, on day: CivilDay, isMarked: Bool, note: String?, count: Int?) -> Bool {
-        updateItem(itemID) { $0.updateEntry(on: day, isMarked: isMarked, note: note, count: count) }
+        refreshToday()
+        return updateItem(itemID) {
+            $0.updateEntry(on: day, isMarked: isMarked, note: note, count: count)
+            $0.awardIfEligible(on: today)
+        }
     }
 
     @discardableResult
@@ -86,13 +120,85 @@ final class DoAvoidStore: ObservableObject {
 
     @discardableResult
     func setArchived(_ archived: Bool, for itemID: UUID) -> Bool {
-        updateItem(itemID) { $0.isRetired = archived }
+        refreshToday()
+        guard let item = items.first(where: { $0.id == itemID }), item.lifecycle.trophy == nil,
+              item.isRetired != archived else { return false }
+        return updateItem(itemID) {
+            if archived {
+                $0.archive(on: today)
+            } else {
+                $0.isRetired = false
+                $0.lifecycle.closedOn = nil
+                $0.awardIfEligible(on: today)
+            }
+        }
+    }
+
+    @discardableResult
+    func acknowledgeCompletion(for itemID: UUID) -> Bool {
+        refreshToday()
+        guard let item = items.first(where: { $0.id == itemID }), !item.isRetired,
+              item.lifecycle.trophy != nil else { return false }
+        return updateItem(itemID) { $0.archive(on: today) }
+    }
+
+    @discardableResult
+    func reactivate(_ itemID: UUID, target: TargetLifetime) -> Bool {
+        refreshToday()
+        guard items.contains(where: { $0.id == itemID && $0.isRetired }) else { return false }
+        return updateItem(itemID) { $0.reactivate(on: today, target: target) }
+    }
+
+    @discardableResult
+    func record(_ outcome: DailyOutcome, for itemID: UUID, on day: CivilDay, attempt: Int? = nil) -> Bool {
+        refreshToday()
+        guard let item = items.first(where: { $0.id == itemID }),
+              let bounds = dates(for: item, attempt: attempt), bounds.contains(day),
+              outcome != .pending,
+              item.kind == .avoidItem || outcome != .provisional,
+              item.kind == .doItem || outcome != .successful || day < today else { return false }
+        return updateItem(itemID) {
+            $0.recordOutcome(outcome == .provisional && day == today ? .pending : outcome, on: day, attempt: attempt)
+            $0.awardIfEligible(on: today)
+        }
+    }
+
+    @discardableResult
+    func confirmAvoidance(for itemID: UUID, from first: CivilDay, through last: CivilDay, attempt: Int? = nil) -> Bool {
+        refreshToday()
+        guard let item = items.first(where: { $0.id == itemID && $0.kind == .avoidItem }),
+              let bounds = dates(for: item, attempt: attempt), first <= last, bounds.contains(first),
+              bounds.contains(last), last < today else { return false }
+        let entries = attempt.map { Dictionary(uniqueKeysWithValues: item.pastLifecycles[$0].entries.map { ($0.day, $0) }) }
+            ?? item.entries
+        return updateItem(itemID) {
+            for offset in 0...first.distance(to: last) {
+                let day = first.advanced(by: offset)
+                if entries[day]?.isMarked != true && entries[day]?.avoidConfirmed != true {
+                    $0.recordOutcome(.successful, on: day, attempt: attempt)
+                }
+            }
+            $0.awardIfEligible(on: today)
+        }
+    }
+
+    func dates(for item: DoAvoidItem, attempt: Int?) -> ClosedRange<CivilDay>? {
+        let lifecycle: ItemLifecycle
+        if let attempt {
+            guard item.pastLifecycles.indices.contains(attempt) else { return nil }
+            lifecycle = item.pastLifecycles[attempt].lifecycle
+        } else {
+            lifecycle = item.lifecycle
+        }
+        let end = min(today, lifecycle.closedOn ?? today)
+        return lifecycle.start <= end ? lifecycle.start...end : nil
     }
 
     private func updateItem(_ itemID: UUID, edit: (inout DoAvoidItem) -> Void) -> Bool {
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return false }
         var next = items
         edit(&next[index])
+        if next == items { return true }
         return commit(next)
     }
 

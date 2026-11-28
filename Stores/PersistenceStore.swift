@@ -1,7 +1,7 @@
 import Foundation
 
 struct PersistenceStore {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     enum Failure: LocalizedError {
         case unsupportedVersion(Int)
@@ -72,7 +72,9 @@ struct PersistenceStore {
             }
             try preserve(primary, as: "legacy")
             let migrated = try encode(decoded.items)
-            if try read(backupURL) == nil {
+            if let backup = try read(backupURL) {
+                try checkBackupVersion(backup)
+            } else {
                 try writeAtomically(migrated, backupURL)
             }
             try writeAtomically(migrated, primaryURL)
@@ -154,11 +156,12 @@ struct PersistenceStore {
             let items: [DoAvoidItem]
             let isLegacy: Bool
             if let header = try? decoder.decode(Header.self, from: data) {
-                guard header.version == Self.currentVersion else {
+                guard (1...Self.currentVersion).contains(header.version) else {
                     throw Failure.unsupportedVersion(header.version)
                 }
+                decoder.userInfo[.requiresLifecycle] = header.version == Self.currentVersion
                 items = try decoder.decode(Snapshot.self, from: data).items
-                isLegacy = false
+                isLegacy = header.version < Self.currentVersion
             } else {
                 let legacy = try decoder.decode([LegacyItem].self, from: data)
                 items = try legacy.map { try $0.migrated(in: migrationTimeZone) }

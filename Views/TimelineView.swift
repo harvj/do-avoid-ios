@@ -3,8 +3,6 @@ import SwiftUI
 struct TimelineView: View {
     let items: [DoAvoidItem]
     let day: CivilDay
-    var skin = ProgressionSkin()
-    var projection: (DoAvoidItem, CivilDay) -> Progression? = { _, _ in nil }
     @State private var page = 0
 
     private var days: [CivilDay] {
@@ -40,24 +38,18 @@ struct TimelineView: View {
                                     .font(.callout.weight(.semibold))
                                     .frame(width: 115, alignment: .leading)
                                 ForEach(days, id: \.self) { date in
-                                    let status = item.status(on: date)
-                                    let progression = projection(item, date)
+                                    let status = item.timelineStatus(on: date)
                                     Image(systemName: status.symbol)
                                         .foregroundStyle(status == .violated ? Color.red : Color.primary)
                                         .frame(width: 70, height: 38)
                                         .background {
                                             if status != .outsideLifetime {
                                                 RoundedRectangle(cornerRadius: 5)
-                                                    .fill(skin.fill(for: item.kind, progression: progression))
-                                            }
-                                        }
-                                        .overlay(alignment: .topTrailing) {
-                                            if progression?.archived == true || progression?.mature == true {
-                                                Image(systemName: progression?.archived == true ? "archivebox" : "seal").font(.caption2).padding(3)
+                                                    .fill((item.kind == .doItem ? Color.yellow.opacity(0.45) : Color.gray.opacity(0.25)))
                                             }
                                         }
                                         .accessibilityLabel("\(item.title), \(date.formatted())")
-                                        .accessibilityValue([status.label, progression?.archived == true ? "Archived" : (progression?.mature == true ? "Mature" : nil)].compactMap { $0 }.joined(separator: ", "))
+                                        .accessibilityValue(status.label)
                                 }
                             }
                         }

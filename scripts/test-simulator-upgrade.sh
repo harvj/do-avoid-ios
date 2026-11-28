@@ -99,8 +99,10 @@ for item in expected:
     for entry in entries:
         entry["day"] = day(entry.pop("date"))
     item["entries"] = sorted(entries, key=lambda entry: entry["day"])
+    item["lifecycle"] = {"start": item["createdDay"], "target": 60}
+    item["pastLifecycles"] = []
 
-assert migrated == {"version": 1, "items": expected}, migrated
+assert migrated == {"version": 2, "items": expected}, migrated
 artifact.write_bytes(data)
 PY
 cmp "$fixture" "$history"/doavoid-legacy-*.json
