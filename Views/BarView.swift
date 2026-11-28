@@ -1,5 +1,11 @@
 import SwiftUI
 
+enum FieldLevelLabel {
+    static func text(for projection: LifecycleProjection) -> String {
+        projection.completed ? "COMPLETE" : "L\(projection.level)"
+    }
+}
+
 struct BarView: View {
     let item: DoAvoidItem
     let projection: LifecycleProjection
@@ -14,6 +20,10 @@ struct BarView: View {
     private var provisional: Bool { display.provisional && projection.provisionalDays > 0 && !projection.completed }
     private var previous: Bool { display.previous && item.previousTrophies > 0 }
     private var forecast: ProgressionForecast? { display.clocks ? projection.forecast : nil }
+    private var titleInset: CGFloat {
+        if display.labels && projection.completed { return 76 }
+        return display.labels || forecast != nil || projection.completed || onDetails != nil ? 52 : 12
+    }
     private var accessibleStatus: String {
         if projection.completed { return "Level 7, complete, trophy earned" }
         var values = ["Level \(projection.level)", status.label]
@@ -39,14 +49,12 @@ struct BarView: View {
                     .font(.system(.title, design: .rounded).weight(.semibold))
                     .textCase(.uppercase)
                     .multilineTextAlignment(.center)
-                if projection.completed {
-                    Text("Complete").font(.caption.weight(.semibold))
-                } else if status == .completed || status == .violated {
+                if !projection.completed && (status == .completed || status == .violated) {
                     Image(systemName: status.symbol)
                 }
             }
             .padding(.vertical, 15)
-            .padding(.horizontal, display.labels || forecast != nil || projection.completed || onDetails != nil ? 52 : 12)
+            .padding(.horizontal, titleInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
@@ -56,9 +64,14 @@ struct BarView: View {
         .accessibilityHint(projection.completed ? "Opens completion details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
         .overlay(alignment: .topLeading) {
             if display.labels {
-                Text(type)
-                    .font(.system(.caption2, design: .rounded).weight(.bold))
-                    .tracking(0.8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(type)
+                        .font(.system(.caption2, design: .rounded).weight(.bold))
+                        .tracking(0.8)
+                    Text(FieldLevelLabel.text(for: projection))
+                        .font(.system(.caption2, design: .rounded).monospacedDigit())
+                }
+                    .fixedSize()
                     .dynamicTypeSize(...DynamicTypeSize.large)
                     .padding(12)
                     .accessibilityHidden(true)

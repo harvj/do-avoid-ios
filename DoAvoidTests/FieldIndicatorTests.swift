@@ -2,6 +2,24 @@ import XCTest
 @testable import DoAvoid
 
 final class FieldIndicatorTests: XCTestCase {
+    func testLevelLabelsFollowAllActiveThresholdsAndAwardedCompletion() {
+        let target = TargetLifetime.thirty
+        var position = ProgressionPosition()
+        func label(provisionalDays: Int = 0, completed: Bool = false) -> String {
+            FieldLevelLabel.text(for: LifecycleProjection(
+                target: target, position: position, confirmed: ProgressionPosition(),
+                provisionalDays: provisionalDays, eligibleOn: nil, completed: completed
+            ))
+        }
+
+        for level in 1...6 {
+            XCTAssertEqual(label(), "L\(level)")
+            for _ in 0..<target.interval { position.apply(.successful, target: target) }
+        }
+        XCTAssertEqual(label(provisionalDays: 30), "L6")
+        XCTAssertEqual(label(completed: true), "COMPLETE")
+    }
+
     func testIndicatorsDefaultOnAndPersistIndependently() throws {
         let domain = "FieldIndicatorTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
