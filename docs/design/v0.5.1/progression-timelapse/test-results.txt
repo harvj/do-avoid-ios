@@ -1,0 +1,25 @@
+Source
+8fefb0ca8c56e84115ed147e737f91c0805000ff
+
+production
+Test Case '-[DoAvoidTests.LifecycleStoreTests testTenCyclesRetainIdentityEntriesAndTrophiesWithoutCountingADayTwice]' passed (0.357 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.007 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testConsolidationKeepsEveryCompletedCycle]' passed (0.000 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (16.033 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (24.812 seconds).
+** TEST SUCCEEDED **
+
+dev
+Test Case '-[DoAvoidTests.LifecycleStoreTests testTenCyclesRetainIdentityEntriesAndTrophiesWithoutCountingADayTwice]' passed (0.357 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.007 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testConsolidationKeepsEveryCompletedCycle]' passed (0.000 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (16.108 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (25.115 seconds).
+** TEST SUCCEEDED **
+
+Simulator and unsigned device builds
+production-sim ** BUILD SUCCEEDED **
+production-device ** BUILD SUCCEEDED **
+dev-sim ** BUILD SUCCEEDED **
+dev-device ** BUILD SUCCEEDED **
+dev-installer ** BUILD SUCCEEDED **
