@@ -3,6 +3,19 @@ import XCTest
 
 final class LifecycleStoreTests: XCTestCase {
     @MainActor
+    func testNewTargetDefaultsToThirtyWithoutChangingExistingTarget() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let existing = DoAvoidItem(title: "Existing", kind: .avoidItem, target: .sixty)
+        _ = try persistence.save([existing], replacing: nil)
+        let store = DoAvoidStore(persistence: persistence)
+        XCTAssertTrue(store.createItem(title: "Do", kind: .doItem))
+        XCTAssertTrue(store.createItem(title: "Avoid", kind: .avoidItem))
+        XCTAssertEqual(try persistence.load().items.map(\.lifecycle.target), [.sixty, .thirty, .thirty])
+    }
+
+    @MainActor
     func testOpeningAcknowledgesOnlyYesterdayAcrossDSTAndRespectsCorrections() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
         let directory = makeDirectory()

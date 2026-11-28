@@ -54,7 +54,7 @@ struct ItemDetailsView: View {
                 }
                 Section {
                     DisclosureGroup("How to read the Field", isExpanded: $guideExpanded) {
-                        guide
+                        FieldReadingGuide()
                     }
                 }
                 Section {
@@ -123,7 +123,10 @@ struct ItemDetailsView: View {
         }
     }
 
-    private var guide: some View {
+}
+
+struct FieldReadingGuide: View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Label("DO marks a completion. AVOID marks a violation.", systemImage: "hand.tap")
             Label("The bar color shows the current level. Gold is Level 7.", systemImage: "square.stack")

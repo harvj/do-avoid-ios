@@ -6,6 +6,7 @@ enum TargetLifetime: Int, Codable, CaseIterable, Identifiable {
     case ninety = 90
 
     static let standard = Self.sixty
+    static let newItemDefault = Self.thirty
     var id: Int { rawValue }
     var interval: Int { rawValue / 6 }
 }

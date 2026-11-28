@@ -103,13 +103,56 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
-    func testEmptyFilteredResultsOfferReturnToAll() throws {
+    func testFieldHelpFollowsVisibleCountAndPreference() throws {
+        let app = try launch()
+        let guide = app.staticTexts["How to read the Field"]
+        XCTAssertFalse(guide.exists)
+        app.buttons["field.filter.AVOIDs"].tap()
+        XCTAssertFalse(guide.exists)
+
+        let empty = try launch(empty: true)
+        XCTAssertTrue(empty.staticTexts["How to read the Field"].waitForExistence(timeout: 5))
+        empty.buttons["field.filter.DOs"].tap()
+        XCTAssertTrue(empty.staticTexts["How to read the Field"].exists)
+        empty.buttons["Field display settings"].tap()
+        let toggle = empty.switches["Show help in Field with 0–1 items"]
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        empty.buttons["Done"].tap()
+        XCTAssertTrue(empty.staticTexts["One thing at a time."].waitForExistence(timeout: 5))
+        XCTAssertFalse(empty.staticTexts["How to read the Field"].exists)
+        empty.buttons["field.filter.All"].tap()
+        XCTAssertTrue(empty.buttons["field.filter.All"].isSelected)
+        empty.buttons["Field display settings"].tap()
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        empty.buttons["Done"].tap()
+    }
+
+    @MainActor
+    func testThemedCreationDefaultsToThirtyAndRetainsSelectedTarget() throws {
         let app = try launch(empty: true)
-        XCTAssertTrue(app.staticTexts["Nothing here yet."].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add New")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["30 days"].isSelected)
+        XCTAssertFalse(app.buttons["Add DO"].isEnabled)
+        app.buttons["90 days"].tap()
+        app.buttons["AVOID"].tap()
+        XCTAssertTrue(app.buttons["90 days"].isSelected)
+        XCTAssertTrue(app.buttons["AVOID"].isSelected)
+        XCTAssertFalse(app.buttons["Add AVOID"].isEnabled)
+        let title = app.textFields["Avoid what?"]
+        title.tap()
+        title.typeText("Late coffee")
+        app.buttons["Add AVOID"].tap()
+        XCTAssertTrue(app.buttons["Details for Late coffee"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["How to read the Field"].exists)
         app.buttons["field.filter.DOs"].tap()
-        XCTAssertTrue(app.staticTexts["No active DOs."].exists)
-        app.buttons["Show All"].tap()
-        XCTAssertTrue(app.buttons["field.filter.All"].isSelected)
+        XCTAssertTrue(app.staticTexts["How to read the Field"].exists)
+        XCTAssertFalse(app.buttons["Details for Late coffee"].exists)
+        app.buttons["field.filter.AVOIDs"].tap()
+        app.buttons["Details for Late coffee"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "90 days")).firstMatch.exists)
     }
 
     @MainActor

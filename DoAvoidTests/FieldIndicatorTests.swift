@@ -2,6 +2,21 @@ import XCTest
 @testable import DoAvoid
 
 final class FieldIndicatorTests: XCTestCase {
+    func testBuildInformationDistinguishesEditionsAndSourceStates() {
+        let sha = String(repeating: "abcdef0123", count: 4)
+        let clean = AppBuildInformation(bundleIdentifier: "com.jimharvey.DoAvoid", version: "0.4.1",
+                                        build: "2523.20.43", sourceFile: "\(sha)\nclean\n")
+        XCTAssertEqual(clean.designation, "Production")
+        XCTAssertEqual(clean.source, "abcdef01")
+        XCTAssertTrue(clean.report.contains("Version 0.4.1"))
+        let dirty = AppBuildInformation(bundleIdentifier: "com.jimharvey.DoAvoid.dev", version: "0.4.1",
+                                        build: "1", sourceFile: "\(sha)\ndirty\n")
+        XCTAssertEqual(dirty.name, "Do/Avoid Dev")
+        XCTAssertEqual(dirty.source, "abcdef01 · modified working tree")
+        let changed = AppBuildInformation(bundleIdentifier: nil, version: nil, build: nil, sourceFile: "\nchanged\n")
+        XCTAssertEqual(changed.source, "Source changed during build")
+    }
+
     func testDailyIndicatorUsesCurrentCivilDayAndRecordedCorrections() {
         let instant = Date(timeIntervalSince1970: 1_735_689_600)
         let today = CivilDay(containing: instant, in: CivilDay.utc)
@@ -60,6 +75,10 @@ final class FieldIndicatorTests: XCTestCase {
         XCTAssertTrue(settings.showsClocks)
         XCTAssertTrue(settings.showsProvisional)
         XCTAssertTrue(settings.showsPrevious)
+        XCTAssertTrue(settings.showsHelp)
+        settings.showsHelp = false
+        XCTAssertFalse(FieldIndicatorSettings(store: defaults).showsHelp)
+        XCTAssertTrue(FieldIndicatorSettings(store: defaults).showsClocks)
 
         settings.showsTypeLabels = false
         XCTAssertFalse(FieldIndicatorSettings(store: defaults).showsTypeLabels)

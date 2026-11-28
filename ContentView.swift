@@ -56,7 +56,7 @@ struct ContentView: View {
         #if DOAVOID_LAB
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
-                Text("Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")")
+                Text("Dev")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -84,9 +84,13 @@ struct ContentView: View {
                         Toggle("Previous trophies", isOn: Binding(
                             get: { indicators.showsPrevious }, set: { indicators.showsPrevious = $0 }
                         ))
+                        Toggle("Show help in Field with 0–1 items", isOn: Binding(
+                            get: { indicators.showsHelp }, set: { indicators.showsHelp = $0 }
+                        ))
                     } footer: {
                         Text("Clocks estimate successful days to the next level. A dotted ring includes provisional avoidance. A dash means completion is waiting for confirmation.")
                     }
+                    AppInformationSection()
                 }
                 .navigationTitle("Field display")
                 .navigationBarTitleDisplayMode(.inline)
@@ -193,3 +197,59 @@ struct ContentView: View {
     ContentView(store: DoAvoidStore())
 }
 
+
+struct AppBuildInformation {
+    let name: String
+    let version: String
+    let build: String
+    let designation: String
+    let source: String
+
+    init(bundleIdentifier: String?, version: String?, build: String?, sourceFile: String?) {
+        let isDev = bundleIdentifier == "com.jimharvey.DoAvoid.dev"
+        name = isDev ? "Do/Avoid Dev" : "Do/Avoid"
+        designation = isDev ? "Development" : "Production"
+        self.version = version ?? "Unavailable"
+        self.build = build ?? "Unavailable"
+        let fields = sourceFile?.components(separatedBy: "\n") ?? []
+        let commit = fields.first ?? ""
+        let valid = commit.count == 40 && commit.allSatisfy(\.isHexDigit)
+        switch fields.dropFirst().first {
+        case "clean" where valid: source = String(commit.prefix(8))
+        case "dirty" where valid: source = "\(commit.prefix(8)) · modified working tree"
+        case "changed": source = "Source changed during build"
+        default: source = "Unavailable"
+        }
+    }
+
+    init(bundle: Bundle) {
+        let source = bundle.url(forResource: "SourceBuild", withExtension: "txt")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        self.init(bundleIdentifier: bundle.bundleIdentifier,
+                  version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  build: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String, sourceFile: source)
+    }
+
+    var report: String {
+        "\(name) · \(designation)\nVersion \(version)\nCommit \(source)\nBuild \(build)"
+    }
+}
+
+private struct AppInformationSection: View {
+    private let info = AppBuildInformation(bundle: .main)
+    @State private var copied = false
+
+    var body: some View {
+        Section("About") {
+            Text(info.name).font(.headline)
+            LabeledContent("Edition", value: info.designation)
+            LabeledContent("Version", value: info.version)
+            LabeledContent("Commit", value: info.source)
+            LabeledContent("Build", value: info.build)
+            Button(copied ? "Version details copied" : "Copy version details") {
+                UIPasteboard.general.string = info.report
+                copied = true
+            }
+        }
+    }
+}

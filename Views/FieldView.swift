@@ -11,10 +11,6 @@ enum FieldFilter: CaseIterable, Equatable {
         }
     }
 
-    var emptyMessage: String {
-        self == .dos ? "No active DOs." : "No active AVOIDs."
-    }
-
     func includes(_ kind: DoAvoidKind) -> Bool {
         self == .all || (self == .dos ? kind == .doItem : kind == .avoidItem)
     }
@@ -62,6 +58,7 @@ struct FieldDisplay {
     var clocks = true
     var provisional = true
     var previous = true
+    var showsHelp = true
 }
 
 struct FieldIndicatorSettings: DynamicProperty {
@@ -69,17 +66,19 @@ struct FieldIndicatorSettings: DynamicProperty {
     @AppStorage var showsClocks: Bool
     @AppStorage var showsProvisional: Bool
     @AppStorage var showsPrevious: Bool
+    @AppStorage var showsHelp: Bool
 
     init(store: UserDefaults? = nil) {
         _showsTypeLabels = AppStorage(wrappedValue: true, "field.showsTypeLabels", store: store)
         _showsClocks = AppStorage(wrappedValue: true, "field.showsClocks", store: store)
         _showsProvisional = AppStorage(wrappedValue: true, "field.showsProvisional", store: store)
         _showsPrevious = AppStorage(wrappedValue: true, "field.showsPrevious", store: store)
+        _showsHelp = AppStorage(wrappedValue: true, "field.showsHelpWithFewItems", store: store)
     }
 
     var display: FieldDisplay {
         FieldDisplay(labels: showsTypeLabels, clocks: showsClocks,
-                     provisional: showsProvisional, previous: showsPrevious)
+                     provisional: showsProvisional, previous: showsPrevious, showsHelp: showsHelp)
     }
 }
 
@@ -99,29 +98,23 @@ struct FieldView: View {
         VStack(spacing: 0) {
             GeometryReader { geometry in
                 let visible = FieldRow.ordered(items, on: day, filter: filter)
-                let rowHeight = max(90, geometry.size.height / CGFloat(max(1, visible.count)))
-                if visible.isEmpty && filter == .all {
-                    EmptyStateView()
-                } else if visible.isEmpty {
-                    VStack(spacing: 8) {
-                        Text(filter.emptyMessage).foregroundStyle(.secondary)
-                        Button("Show All") { filter = .all }
-                            .frame(minHeight: 44)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(visible) { row in
-                                BarView(item: row.item, projection: row.projection, day: day, display: display,
-                                        onToggle: { onToggle(row.id) },
-                                        onDetails: onDetails.map { action in { action(row.id) } })
-                                    .frame(minHeight: rowHeight)
-                            }
+                let height = geometry.size.height
+                let rowHeight = max(90, visible.count == 1 ? height / 2 : height / CGFloat(max(1, visible.count)))
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(visible) { row in
+                            BarView(item: row.item, projection: row.projection, day: day, display: display,
+                                    onToggle: { onToggle(row.id) },
+                                    onDetails: onDetails.map { action in { action(row.id) } })
+                                .frame(minHeight: rowHeight)
+                        }
+                        if visible.count < 2 {
+                            fieldHelp
+                                .frame(minHeight: visible.isEmpty ? height : height / 2)
                         }
                     }
-                    .accessibilityIdentifier("field.rows")
                 }
+                .accessibilityIdentifier("field.rows")
             }
             filterControl
             if let onAdd {
@@ -143,6 +136,24 @@ struct FieldView: View {
                 .background(.background)
             }
         }
+    }
+
+    private var fieldHelp: some View {
+        VStack(spacing: 12) {
+            if display.showsHelp {
+                Text("How to read the Field").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                FieldReadingGuide()
+            } else {
+                Text("One thing at a time.").font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: 440)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity)
     }
 
     private var filterControl: some View {

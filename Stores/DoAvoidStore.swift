@@ -83,7 +83,7 @@ final class DoAvoidStore: ObservableObject {
     }
 
     @discardableResult
-    func createItem(title: String, kind: DoAvoidKind, target: TargetLifetime = .standard) -> Bool {
+    func createItem(title: String, kind: DoAvoidKind, target: TargetLifetime = .newItemDefault) -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return false }
         refreshToday()

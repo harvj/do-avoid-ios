@@ -77,14 +77,6 @@ struct BarView: View {
             } label: {
                 HStack(spacing: textSize.isAccessibilitySize ? 4 : 6) {
                     if display.labels || provisional || previous { helperColumn }
-                    statusColumn
-                    Text(item.title)
-                        .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
-                        .textCase(.uppercase)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     if projection.completed {
                         Image(systemName: "trophy.fill")
                             .font(.body.weight(.semibold))
@@ -95,6 +87,14 @@ struct BarView: View {
                     } else {
                         Color.clear.frame(width: 34, height: 34)
                     }
+                    Text(item.title)
+                        .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
+                        .textCase(.uppercase)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    statusColumn
                 }
                 .padding(.leading, textSize.isAccessibilitySize ? 8 : 12)
                 .padding(.trailing, onDetails == nil ? 12 : 0)
