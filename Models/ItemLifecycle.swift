@@ -7,7 +7,8 @@ struct CompletionTrophy: Codable, Equatable {
 
 struct ItemLifecycle: Codable, Equatable {
     let start: CivilDay
-    let target: TargetLifetime
+    var target: TargetLifetime
+    var originalTarget: TargetLifetime?
     var closedOn: CivilDay?
     var trophy: CompletionTrophy?
 }

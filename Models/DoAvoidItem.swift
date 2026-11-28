@@ -24,7 +24,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         kind: DoAvoidKind,
         createdAt: Date = Date(),
         timeZone: TimeZone = .autoupdatingCurrent,
-        target: TargetLifetime = .standard
+        target: TargetLifetime = .thirty
     ) {
         self.init(
             id: UUID(), title: title, kind: kind, createdAt: createdAt,
@@ -34,7 +34,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
 
     init(
         id: UUID, title: String, kind: DoAvoidKind, createdAt: Date,
-        createdDay: CivilDay, entries: [CivilDay: DayEntry], isRetired: Bool, target: TargetLifetime = .standard
+        createdDay: CivilDay, entries: [CivilDay: DayEntry], isRetired: Bool, target: TargetLifetime = .thirty
     ) {
         self.id = id
         self.title = title
@@ -131,6 +131,18 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         entries.values.sorted { $0.day < $1.day }
     }
 
+    var trophyCount: Int { previousTrophies + (lifecycle.trophy == nil ? 0 : 1) }
+
+    mutating func migrateToThirtyDayCycle(asOf day: CivilDay) {
+        // Achieved cycles retain the rules under which they were recorded.
+        guard lifecycle.trophy == nil else { return }
+        if lifecycle.target != .thirty {
+            lifecycle.originalTarget = lifecycle.target
+            lifecycle.target = .thirty
+        }
+        awardIfEligible(on: day)
+    }
+
     var previousTrophies: Int { pastLifecycles.filter { $0.lifecycle.trophy != nil }.count }
 
     func status(on day: CivilDay) -> DailyStatus {
@@ -215,7 +227,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     }
 
     mutating func reactivate(on day: CivilDay, target: TargetLifetime) {
-        let start = max(day, lifecycle.closedOn ?? lifecycle.start)
+        let start = max(day, lifecycle.closedOn?.advanced(by: 1) ?? lifecycle.start)
         var closed = lifecycle
         closed.closedOn = closed.closedOn ?? start
         pastLifecycles.append(PastLifecycle(lifecycle: closed, entries: allEntriesSorted))

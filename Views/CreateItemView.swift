@@ -8,7 +8,6 @@ struct CreateItemView: View {
     @FocusState private var titleFocused: Bool
     @State private var title = ""
     @State private var kind: DoAvoidKind = .doItem
-    @State private var target: TargetLifetime = .newItemDefault
 
     private var accent: Color {
         kind == .doItem ? ProgressionSkin.fill(for: .doItem, level: 6) : ProgressionSkin.fill(for: .avoidItem, level: 1)
@@ -53,23 +52,13 @@ struct CreateItemView: View {
                                               lineWidth: titleFocused ? 2 : 1)
                                 .allowsHitTesting(false)
                         }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Target lifetime")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(headingInk)
-                        choices(TargetLifetime.allCases, selection: $target) { "\($0.rawValue) days" }
-                        Text("How long this takes with steady success. Setbacks can extend it.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 .padding(15)
                 .background(accent.opacity(colorScheme == .dark ? 0.22 : 0.065),
                             in: RoundedRectangle(cornerRadius: 18))
 
                 Button {
-                    if store.createItem(title: title, kind: kind, target: target) { onDone() }
+                    if store.createItem(title: title, kind: kind) { onDone() }
                 } label: {
                     Text(kind == .doItem ? "Add DO" : "Add AVOID")
                         .font(.body.weight(.semibold))

@@ -47,6 +47,7 @@ struct BarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var panePressed = false
 
+    private var opensDetails: Bool { projection.completed || day < item.lifecycle.start }
     private var fill: Color { ProgressionSkin.fill(for: item.kind, level: projection.level) }
 
     private var daily: FieldDailyIndicator {
@@ -60,6 +61,7 @@ struct BarView: View {
     private var forecast: ProgressionForecast? { display.clocks ? projection.forecast : nil }
     private var accessibleStatus: String {
         if projection.completed { return daily.accessibilityValue }
+        if day < item.lifecycle.start { return "Level 1, next cycle starts tomorrow" }
         var values = ["Level \(projection.level)", daily.accessibilityValue]
         if provisional { values.append("Includes provisional avoidance") }
         if display.clocks, let forecast {
@@ -93,7 +95,7 @@ struct BarView: View {
     private var pane: some View {
         HStack(spacing: 0) {
             Button {
-                if projection.completed { onDetails?() } else { onToggle() }
+                if opensDetails { onDetails?() } else { onToggle() }
             } label: {
                 HStack(spacing: textSize.isAccessibilitySize ? 4 : 6) {
                     if display.labels || provisional || previous { helperColumn }
@@ -125,7 +127,7 @@ struct BarView: View {
             .modifier(FieldPaneButtonStyle(appearance: display.appearance, pressed: $panePressed))
             .accessibilityLabel(display.labels ? "\(type), \(item.title)" : item.title)
             .accessibilityValue(accessibleStatus)
-            .accessibilityHint(projection.completed ? "Opens completion details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
+            .accessibilityHint(opensDetails ? "Opens item details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
 
             if let onDetails {
                 Button(action: onDetails) {

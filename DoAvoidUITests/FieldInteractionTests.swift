@@ -74,7 +74,7 @@ final class FieldInteractionTests: XCTestCase {
         let gold = bar("Gold Do")
         XCTAssertTrue((gold.value as? String)?.contains("awaiting acknowledgment") == true)
         gold.tap()
-        XCTAssertTrue(app.buttons["Acknowledge and archive"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Stop and archive"].waitForExistence(timeout: 4))
         app.buttons["Done"].tap()
 
         app.buttons["field.filter.AVOIDs"].tap()
@@ -114,6 +114,67 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertTrue(!top.isHittable || top.frame.minY < initialY)
         rows.swipeDown()
         XCTAssertTrue(all.isSelected)
+    }
+
+    @MainActor
+    func testSwipeStartingOnSingleItemWorksInBothAppearances() throws {
+        for appearance in ["Flat", "Glass"] {
+            let app = try launch(single: true)
+            app.buttons["Field display settings"].tap()
+            app.descendants(matching: .any)["field.appearance"].firstMatch.tap()
+            app.buttons[appearance].tap()
+            app.buttons["Done"].tap()
+            let row = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Read now"))
+                .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+            func swipe(_ up: Bool) {
+                let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.44))
+                start.press(forDuration: 0.04, thenDragTo: start.withOffset(CGVector(dx: 1, dy: up ? -94 : 94)))
+            }
+            swipe(false)
+            XCTAssertTrue(app.buttons["field.filter.DOs"].isSelected)
+            XCTAssertTrue((row.value as? String)?.contains("not yet completed") == true)
+            swipe(true)
+            XCTAssertTrue(app.buttons["field.filter.All"].isSelected)
+            swipe(true)
+            XCTAssertTrue(app.buttons["field.filter.AVOIDs"].isSelected)
+            drag(from: app.descendants(matching: .any)["field.filter.grip"], up: false)
+            XCTAssertTrue(app.buttons["field.filter.All"].isSelected)
+            XCTAssertTrue((row.value as? String)?.contains("not yet completed") == true)
+        }
+    }
+
+    @MainActor
+    func testShortMixedFieldSwipesLeaveDailyStateUnchanged() throws {
+        let app = try launch(shortMixed: true)
+        app.buttons["Field display settings"].tap()
+        app.descendants(matching: .any)["field.appearance"].firstMatch.tap()
+        app.buttons["Glass"].tap()
+        app.buttons["Done"].tap()
+        func bar(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", title))
+                .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+        }
+        let doing = bar("Read now")
+        let avoiding = bar("Avoid example 11")
+        let originalDo = doing.value as? String
+        let originalAvoid = avoiding.value as? String
+        func swipe(from element: XCUIElement, up: Bool) {
+            let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5))
+            start.press(forDuration: 0.04, thenDragTo: start.withOffset(CGVector(dx: 0, dy: up ? -104 : 104)))
+        }
+        swipe(from: doing, up: true)
+        XCTAssertTrue(app.buttons["field.filter.AVOIDs"].isSelected)
+        XCTAssertEqual(avoiding.value as? String, originalAvoid)
+        swipe(from: avoiding, up: false)
+        XCTAssertTrue(app.buttons["field.filter.All"].isSelected)
+        XCTAssertEqual(avoiding.value as? String, originalAvoid)
+        XCTAssertEqual(doing.value as? String, originalDo)
+        doing.tap()
+        XCTAssertTrue((doing.value as? String)?.contains("completed today") == true)
+        app.buttons["Details for Read now"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["field.filter.All"].isSelected)
     }
 
     @MainActor
@@ -230,14 +291,13 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
-    func testThemedCreationDefaultsToThirtyAndRetainsSelectedTarget() throws {
+    func testThemedCreationUsesFixedThirtyDayCycle() throws {
         let app = try launch(empty: true)
         app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add New")).firstMatch.tap()
-        XCTAssertTrue(app.buttons["30 days"].isSelected)
+        XCTAssertFalse(app.buttons["30 days"].exists)
         XCTAssertFalse(app.buttons["Add DO"].isEnabled)
-        app.buttons["90 days"].tap()
         app.buttons["AVOID"].tap()
-        XCTAssertTrue(app.buttons["90 days"].isSelected)
+        XCTAssertFalse(app.buttons["90 days"].exists)
         XCTAssertTrue(app.buttons["AVOID"].isSelected)
         XCTAssertFalse(app.buttons["Add AVOID"].isEnabled)
         let title = app.textFields["Avoid what?"]
@@ -251,7 +311,7 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["Details for Late coffee"].exists)
         app.buttons["field.filter.AVOIDs"].tap()
         app.buttons["Details for Late coffee"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "90 days")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "30 days")).firstMatch.exists)
     }
 
     @MainActor
@@ -261,7 +321,7 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(empty: Bool = false, single: Bool = false) throws -> XCUIApplication {
+    private func launch(empty: Bool = false, single: Bool = false, shortMixed: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -287,7 +347,11 @@ final class FieldInteractionTests: XCTestCase {
             item("Gold Do", kind: "doItem", age: 30, marks: 30, gold: true),
             item("Read now", kind: "doItem", age: 14, marks: 14)
         ] + (1...11).map { item("Avoid example \($0)", kind: "avoidItem", age: $0) }
-        let items = empty ? [] : single ? [mixed[1]] : mixed
+        let items: [[String: Any]]
+        if empty { items = [] }
+        else if single { items = [mixed[1]] }
+        else if shortMixed { items = [mixed[1], mixed[mixed.count - 1]] }
+        else { items = mixed }
         app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = String(decoding: try JSONSerialization.data(
             withJSONObject: ["version": 2, "items": items]
         ), as: UTF8.self)

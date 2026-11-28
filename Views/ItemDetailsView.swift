@@ -8,7 +8,6 @@ struct ItemDetailsView: View {
     @State private var showsReconciliation = false
     @State private var showsReactivation = false
     @State private var guideExpanded = false
-    @State private var target: TargetLifetime = .standard
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -18,7 +17,12 @@ struct ItemDetailsView: View {
                 Section {
                     LabeledContent("Type", value: item.kind == .doItem ? "DO" : "AVOID")
                     LabeledContent("State", value: projection.completed ? "Level 7 · Complete" : "Level \(projection.level)")
-                    LabeledContent("Target lifetime", value: "\(projection.target.rawValue) days")
+                    LabeledContent("Cycle length", value: "\(projection.target.rawValue) days")
+                    LabeledContent("Trophies", value: "\(item.trophyCount)")
+                    if store.today < item.lifecycle.start {
+                        Text("Your next cycle starts \(item.lifecycle.start.formatted()).")
+                            .foregroundStyle(.secondary)
+                    }
                     if let forecast = projection.forecast, !item.isRetired {
                         LabeledContent("Next level", value: forecast.days.map {
                             "\($0) successful \($0 == 1 ? "day" : "days")"
@@ -32,10 +36,7 @@ struct ItemDetailsView: View {
                         Label("Trophy earned \(earned.formatted())", systemImage: "trophy.fill")
                     }
                     if item.isRetired { Label("Archived", systemImage: "archivebox") }
-                    if item.previousTrophies > 0 {
-                        Label("\(item.previousTrophies) previous \(item.previousTrophies == 1 ? "completion" : "completions")",
-                              systemImage: "trophy")
-                    }
+
                 }
                 Section("Activity") {
                     Button("View and edit daily history") { showsHistory = true }
@@ -64,16 +65,16 @@ struct ItemDetailsView: View {
                                 if store.setArchived(false, for: itemID) { dismiss() }
                             }
                         } else {
-                            Button("Reactivate as a new attempt") {
-                                target = item.lifecycle.target
+                            Button("Reactivate for a new cycle") {
                                 showsReactivation = true
                             }
                         }
                     } else if projection.completed {
-                        Button {
-                            if store.acknowledgeCompletion(for: itemID) { dismiss() }
-                        } label: {
-                            Label("Acknowledge and archive", systemImage: "trophy.fill")
+                        Button("Continue with a new cycle") {
+                            if store.acknowledgeCompletion(for: itemID, continuing: true) { dismiss() }
+                        }
+                        Button("Stop and archive") {
+                            if store.acknowledgeCompletion(for: itemID, continuing: false) { dismiss() }
                         }
                     } else {
                         Button("Archive this attempt") {
@@ -82,14 +83,15 @@ struct ItemDetailsView: View {
                     }
                 } footer: {
                     if projection.completed && !item.isRetired {
-                        Text("Your trophy stays with this item when it moves to the archive.")
+                        Text("Your trophy and activity stay with this item. If you continue, the next 30-day cycle starts tomorrow.")
                     }
                 }
             }
             .navigationTitle(item.title)
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $showsHistory) {
-                ItemHistoryView(store: store, itemID: itemID)
+                ItemHistoryView(store: store, itemID: itemID,
+                                initialCycle: store.today < item.lifecycle.start ? item.pastLifecycles.indices.last : nil)
             }
             .sheet(isPresented: $showsReconciliation) {
                 NavigationStack { AvoidReconciliationView(store: store, itemID: itemID, attempt: nil) }
@@ -97,13 +99,8 @@ struct ItemDetailsView: View {
             .sheet(isPresented: $showsReactivation) {
                 NavigationStack {
                     Form {
-                        Picker("Target lifetime", selection: $target) {
-                            ForEach(TargetLifetime.allCases) { option in
-                                Text("\(option.rawValue) days").tag(option)
-                            }
-                        }
                         Button("Start at Level 1") {
-                            if store.reactivate(itemID, target: target) {
+                            if store.reactivate(itemID) {
                                 showsReactivation = false
                                 dismiss()
                             }
@@ -156,6 +153,12 @@ struct ItemHistoryView: View {
     @State private var page = 0
     @State private var showsReconciliation = false
 
+    init(store: DoAvoidStore, itemID: UUID, initialCycle: Int?) {
+        self.store = store
+        self.itemID = itemID
+        _attempt = State(initialValue: initialCycle)
+    }
+
     var body: some View {
         if let item = store.items.first(where: { $0.id == itemID }),
            let bounds = store.dates(for: item, attempt: attempt) {
@@ -167,11 +170,14 @@ struct ItemHistoryView: View {
             Form {
                 if !item.pastLifecycles.isEmpty {
                     Picker("Attempt", selection: $attempt) {
-                        Text("Latest").tag(nil as Int?)
+                        if store.dates(for: item, attempt: nil) != nil { Text("Latest").tag(nil as Int?) }
                         ForEach(item.pastLifecycles.indices.reversed(), id: \.self) { index in
                             Text("Attempt \(index + 1) · \(item.pastLifecycles[index].lifecycle.start.formatted())").tag(Optional(index))
                         }
                     }
+                }
+                if let original = metadata.originalTarget ?? (metadata.target == .thirty ? nil : metadata.target) {
+                    LabeledContent("Original target", value: "\(original.rawValue) days")
                 }
                 if let trophy = metadata.trophy {
                     Label("Trophy earned \(trophy.earnedOn.formatted())", systemImage: "trophy.fill")

@@ -1,7 +1,7 @@
 import Foundation
 
 struct PersistenceStore {
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     enum Failure: LocalizedError {
         case unsupportedVersion(Int)
@@ -64,21 +64,22 @@ struct PersistenceStore {
         self.writeAtomically = writeAtomically
     }
 
-    func load() throws -> Loaded {
+    func load(asOf day: CivilDay = CivilDay(containing: Date(), in: .autoupdatingCurrent)) throws -> Loaded {
         let primary = try read(primaryURL)
         if let primary, let decoded = try validated(primary) {
             guard decoded.isLegacy else {
                 return Loaded(items: decoded.items, primary: primary, didRecoverBackup: false)
             }
             try preserve(primary, as: "legacy")
-            let migrated = try encode(decoded.items)
+            let items = migrate(decoded.items, asOf: day)
+            let migrated = try encode(items)
             if let backup = try read(backupURL) {
                 try checkBackupVersion(backup)
             } else {
                 try writeAtomically(migrated, backupURL)
             }
             try writeAtomically(migrated, primaryURL)
-            return Loaded(items: decoded.items, primary: migrated, didRecoverBackup: false)
+            return Loaded(items: items, primary: migrated, didRecoverBackup: false)
         }
 
         guard let backup = try read(backupURL) else {
@@ -93,9 +94,10 @@ struct PersistenceStore {
         if decoded.isLegacy {
             try preserve(backup, as: "legacy")
         }
-        let restored = decoded.isLegacy ? try encode(decoded.items) : backup
+        let items = decoded.isLegacy ? migrate(decoded.items, asOf: day) : decoded.items
+        let restored = decoded.isLegacy ? try encode(items) : backup
         try writeAtomically(restored, primaryURL)
-        return Loaded(items: decoded.items, primary: restored, didRecoverBackup: true)
+        return Loaded(items: items, primary: restored, didRecoverBackup: true)
     }
 
     func save(_ items: [DoAvoidItem], replacing expectedPrimary: Data?) throws -> Data {
@@ -159,7 +161,7 @@ struct PersistenceStore {
                 guard (1...Self.currentVersion).contains(header.version) else {
                     throw Failure.unsupportedVersion(header.version)
                 }
-                decoder.userInfo[.requiresLifecycle] = header.version == Self.currentVersion
+                decoder.userInfo[.requiresLifecycle] = header.version >= 2
                 items = try decoder.decode(Snapshot.self, from: data).items
                 isLegacy = header.version < Self.currentVersion
             } else {
@@ -173,6 +175,14 @@ struct PersistenceStore {
             return nil
         } catch Failure.invalidHistory {
             return nil
+        }
+    }
+
+    private func migrate(_ items: [DoAvoidItem], asOf day: CivilDay) -> [DoAvoidItem] {
+        items.map { item in
+            var migrated = item
+            migrated.migrateToThirtyDayCycle(asOf: day)
+            return migrated
         }
     }
 

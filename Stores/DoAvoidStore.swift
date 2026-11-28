@@ -49,7 +49,7 @@ final class DoAvoidStore: ObservableObject {
 
     func reload() {
         do {
-            let loaded = try persistence.load()
+            let loaded = try persistence.load(asOf: CivilDay(containing: now(), in: timeZone()))
             guard loaded.primary != nil || primary == nil else {
                 throw PersistenceStore.Failure.unavailableHistory
             }
@@ -83,11 +83,11 @@ final class DoAvoidStore: ObservableObject {
     }
 
     @discardableResult
-    func createItem(title: String, kind: DoAvoidKind, target: TargetLifetime = .newItemDefault) -> Bool {
+    func createItem(title: String, kind: DoAvoidKind) -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return false }
         refreshToday()
-        return commit(items + [DoAvoidItem(title: title, kind: kind, createdAt: now(), timeZone: timeZone(), target: target)])
+        return commit(items + [DoAvoidItem(title: title, kind: kind, createdAt: now(), timeZone: timeZone())])
     }
 
     @discardableResult
@@ -129,24 +129,27 @@ final class DoAvoidStore: ObservableObject {
             } else {
                 $0.isRetired = false
                 $0.lifecycle.closedOn = nil
-                $0.awardIfEligible(on: today)
+                $0.migrateToThirtyDayCycle(asOf: today)
             }
         }
     }
 
     @discardableResult
-    func acknowledgeCompletion(for itemID: UUID) -> Bool {
+    func acknowledgeCompletion(for itemID: UUID, continuing: Bool) -> Bool {
         refreshToday()
         guard let item = items.first(where: { $0.id == itemID }), !item.isRetired,
               item.lifecycle.trophy != nil else { return false }
-        return updateItem(itemID) { $0.archive(on: today) }
+        return updateItem(itemID) {
+            $0.archive(on: today)
+            if continuing { $0.reactivate(on: today, target: .thirty) }
+        }
     }
 
     @discardableResult
-    func reactivate(_ itemID: UUID, target: TargetLifetime) -> Bool {
+    func reactivate(_ itemID: UUID) -> Bool {
         refreshToday()
         guard items.contains(where: { $0.id == itemID && $0.isRetired }) else { return false }
-        return updateItem(itemID) { $0.reactivate(on: today, target: target) }
+        return updateItem(itemID) { $0.reactivate(on: today, target: .thirty) }
     }
 
     @discardableResult

@@ -3,16 +3,14 @@ import XCTest
 
 final class LifecycleStoreTests: XCTestCase {
     @MainActor
-    func testNewTargetDefaultsToThirtyWithoutChangingExistingTarget() throws {
+    func testNewItemsAlwaysUseThirtyDayCycles() throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let persistence = PersistenceStore(baseDirectory: directory)
-        let existing = DoAvoidItem(title: "Existing", kind: .avoidItem, target: .sixty)
-        _ = try persistence.save([existing], replacing: nil)
         let store = DoAvoidStore(persistence: persistence)
         XCTAssertTrue(store.createItem(title: "Do", kind: .doItem))
         XCTAssertTrue(store.createItem(title: "Avoid", kind: .avoidItem))
-        XCTAssertEqual(try persistence.load().items.map(\.lifecycle.target), [.sixty, .thirty, .thirty])
+        XCTAssertEqual(try persistence.load().items.map(\.lifecycle.target), [.thirty, .thirty])
     }
 
     @MainActor
@@ -23,7 +21,7 @@ final class LifecycleStoreTests: XCTestCase {
         let iso = ISO8601DateFormatter()
         var now = try XCTUnwrap(iso.date(from: "2025-03-07T20:00:00Z"))
         let store = DoAvoidStore(persistence: PersistenceStore(baseDirectory: directory), now: { now }, timeZone: { zone })
-        XCTAssertTrue(store.createItem(title: "Avoid", kind: .avoidItem, target: .thirty))
+        XCTAssertTrue(store.createItem(title: "Avoid", kind: .avoidItem))
         let id = store.items[0].id
         let first = store.today
         now = try XCTUnwrap(iso.date(from: "2025-03-10T07:05:00Z"))
@@ -53,7 +51,7 @@ final class LifecycleStoreTests: XCTestCase {
         let persistence = PersistenceStore(baseDirectory: directory)
         var now = Date(timeIntervalSince1970: 1_735_689_600)
         let store = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
-        XCTAssertTrue(store.createItem(title: "Avoid", kind: .avoidItem, target: .thirty))
+        XCTAssertTrue(store.createItem(title: "Avoid", kind: .avoidItem))
         let item = try XCTUnwrap(store.items.first)
         let start = store.today
         now = start.advanced(by: 30).utcDate
@@ -68,13 +66,13 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertFalse(store.setArchived(true, for: item.id))
         XCTAssertTrue(store.record(.unsuccessful, for: item.id, on: start))
         XCTAssertEqual(store.items[0].lifecycle.trophy, award)
-        XCTAssertTrue(store.acknowledgeCompletion(for: item.id))
-        XCTAssertFalse(store.acknowledgeCompletion(for: item.id))
+        XCTAssertTrue(store.acknowledgeCompletion(for: item.id, continuing: false))
+        XCTAssertFalse(store.acknowledgeCompletion(for: item.id, continuing: false))
         XCTAssertEqual(store.items[0].lifecycle.trophy?.acknowledgedOn, store.today)
         XCTAssertTrue(store.items[0].isRetired)
-        XCTAssertTrue(store.reactivate(item.id, target: .ninety))
+        XCTAssertTrue(store.reactivate(item.id))
         XCTAssertEqual(store.items[0].id, item.id)
-        XCTAssertEqual(store.items[0].lifecycle.target, .ninety)
+        XCTAssertEqual(store.items[0].lifecycle.target, .thirty)
         XCTAssertEqual(store.items[0].projection(on: store.today).level, 1)
         XCTAssertEqual(store.items[0].projection(on: store.today).position.progress, 0)
         XCTAssertEqual(store.items[0].previousTrophies, 1)
@@ -92,7 +90,7 @@ final class LifecycleStoreTests: XCTestCase {
         let persistence = PersistenceStore(baseDirectory: directory)
         var now = Date(timeIntervalSince1970: 1_735_689_600)
         let store = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
-        XCTAssertTrue(store.createItem(title: "Read", kind: .doItem, target: .thirty))
+        XCTAssertTrue(store.createItem(title: "Read", kind: .doItem))
         let item = store.items[0]
         let start = store.today
         for offset in 0..<29 {
@@ -129,7 +127,8 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertEqual(item.id.uuidString, "5099B771-40D9-4FAD-A4F5-D053B379740A")
         XCTAssertTrue(item.isRetired)
         XCTAssertNil(item.lifecycle.closedOn)
-        XCTAssertEqual(item.lifecycle.target, .sixty)
+        XCTAssertEqual(item.lifecycle.target, .thirty)
+        XCTAssertNil(item.lifecycle.originalTarget)
         XCTAssertTrue(item.pastLifecycles.isEmpty)
         XCTAssertEqual(item.allEntriesSorted.first?.id.uuidString, "5099B771-40D9-4FAD-A4F5-D053B379740B")
         XCTAssertEqual(item.allEntriesSorted.first?.note, "Diary")
@@ -156,6 +155,98 @@ final class LifecycleStoreTests: XCTestCase {
             """.utf8)
         try invalid.write(to: directory.appendingPathComponent("doavoid.json"))
         XCTAssertThrowsError(try PersistenceStore(baseDirectory: directory).load())
+    }
+
+    @MainActor
+    func testTenCyclesRetainIdentityEntriesAndTrophiesWithoutCountingADayTwice() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        var now = Date(timeIntervalSince1970: 1_735_689_600)
+        let store = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
+        XCTAssertTrue(store.createItem(title: "Read", kind: .doItem))
+        let original = try XCTUnwrap(store.items.first)
+        for cycle in 1...10 {
+            let start = store.items[0].lifecycle.start
+            for offset in 0..<30 {
+                now = start.advanced(by: offset).utcDate
+                XCTAssertTrue(store.toggleToday(for: original.id))
+            }
+            XCTAssertEqual(store.items[0].trophyCount, cycle)
+            XCTAssertFalse(store.toggleToday(for: original.id))
+            let choiceDay = store.today
+            XCTAssertTrue(store.acknowledgeCompletion(for: original.id, continuing: cycle < 10))
+            XCTAssertFalse(store.acknowledgeCompletion(for: original.id, continuing: true))
+            if cycle < 10 {
+                XCTAssertEqual(store.items[0].lifecycle.start, choiceDay.advanced(by: 1))
+                XCTAssertEqual(store.items[0].projection(on: choiceDay).level, 1)
+                XCTAssertFalse(store.toggleToday(for: original.id))
+            }
+        }
+        let archived = store.items[0]
+        XCTAssertTrue(archived.isRetired)
+        XCTAssertEqual(archived.id, original.id)
+        XCTAssertEqual(archived.createdAt, original.createdAt)
+        XCTAssertEqual(archived.trophyCount, 10)
+        XCTAssertEqual(archived.pastLifecycles.flatMap(\.entries).count + archived.entries.count, 300)
+        XCTAssertEqual(try persistence.load().items, [archived])
+    }
+
+    func testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let start = CivilDay(containing: Date(timeIntervalSince1970: 1_735_689_600), in: CivilDay.utc)
+        let day = start.advanced(by: 39)
+        var sixty = DoAvoidItem(title: "Prior 60", kind: .doItem, createdAt: start.utcDate,
+                                timeZone: CivilDay.utc, target: .sixty)
+        for offset in 0..<37 { sixty.toggleMarked(on: start.advanced(by: offset)) }
+        sixty.updateEntry(on: start, isMarked: true, note: "Preserve", count: 3)
+        var ninety = DoAvoidItem(title: "Prior 90", kind: .avoidItem, createdAt: start.utcDate,
+                                 timeZone: CivilDay.utc, target: .ninety)
+        for offset in 0..<6 { ninety.recordOutcome(.successful, on: start.advanced(by: offset), attempt: nil) }
+        ninety.recordOutcome(.unsuccessful, on: day, attempt: nil)
+        var thirty = DoAvoidItem(title: "Prior 30", kind: .doItem, createdAt: start.utcDate, timeZone: CivilDay.utc)
+        thirty.toggleMarked(on: day)
+        // Encode distinct 60-day pending, historical trophy, and incomplete cases.
+        let distinct = DoAvoidItem(title: "Previously completed", kind: .doItem, createdAt: start.utcDate,
+                                   timeZone: CivilDay.utc, target: .sixty)
+        var awarded = distinct
+        awarded.lifecycle.trophy = CompletionTrophy(earnedOn: start.advanced(by: 29))
+        awarded.archive(on: day)
+        awarded.reactivate(on: day, target: .ninety)
+        var archived = DoAvoidItem(title: "Archived without trophy", kind: .doItem,
+                                   createdAt: start.utcDate, timeZone: CivilDay.utc, target: .ninety)
+        for offset in 0..<37 { archived.toggleMarked(on: start.advanced(by: offset)) }
+        archived.archive(on: day)
+        let original = [sixty, ninety, thirty, awarded, archived]
+        let raw = try JSONSerialization.data(withJSONObject: [
+            "version": 2, "items": JSONSerialization.jsonObject(with: JSONEncoder().encode(original))
+        ])
+        let primary = directory.appendingPathComponent("doavoid.json")
+        let backup = directory.appendingPathComponent("doavoid.backup.json")
+        try raw.write(to: primary)
+        try raw.write(to: backup)
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let first = try persistence.load(asOf: day)
+        XCTAssertEqual(first.items.map(\.id), original.map(\.id))
+        XCTAssertEqual(first.items.map(\.entries), original.map(\.entries))
+        XCTAssertEqual(first.items.map(\.createdAt), original.map(\.createdAt))
+        XCTAssertEqual(first.items.map(\.trophyCount), [1, 0, 0, 1, 0])
+        XCTAssertEqual(first.items.map(\.lifecycle.originalTarget), [.sixty, .ninety, nil, .ninety, .ninety])
+        XCTAssertEqual(first.items.map(\.lifecycle.target), [.thirty, .thirty, .thirty, .thirty, .thirty])
+        XCTAssertEqual(first.items[0].lifecycle.trophy?.earnedOn, start.advanced(by: 29))
+        XCTAssertEqual(first.items[3].pastLifecycles, awarded.pastLifecycles)
+        XCTAssertTrue(first.items[4].isRetired)
+        XCTAssertEqual(first.items[4].lifecycle.closedOn, day)
+        XCTAssertNil(first.items[4].lifecycle.trophy)
+        XCTAssertEqual(try persistence.load(asOf: day.advanced(by: 10)).primary, first.primary)
+        XCTAssertEqual(try Data(contentsOf: backup), raw)
+        try Data("damaged".utf8).write(to: primary)
+        let restored = try persistence.load(asOf: day)
+        XCTAssertTrue(restored.didRecoverBackup)
+        XCTAssertEqual(restored.items, first.items)
+        XCTAssertEqual(try persistence.load(asOf: day).primary, first.primary)
     }
 
     private func makeDirectory() -> URL {

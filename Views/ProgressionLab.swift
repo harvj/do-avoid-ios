@@ -7,17 +7,17 @@ import SwiftUI
 struct ProgressionLab: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scenario: LabScenario = .ideal
-    @State private var target: TargetLifetime = .standard
+    @State private var target: TargetLifetime = .thirty
     @State private var kind: DoAvoidKind = .doItem
     @State private var offset = 0.0
-    @State private var sample = LabScenario.ideal.item(target: .standard, kind: .doItem)
+    @State private var sample = LabScenario.ideal.item(target: .thirty, kind: .doItem)
     @State private var showsTable = false
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("--lab-setback") {
-            let afterSetback = LabScenario.five.successDays(target: .standard) + LabScenario.five.missDays(target: .standard)
-            var fixture = LabScenario.five.item(target: .standard, kind: .doItem)
+            let afterSetback = LabScenario.five.successDays(target: .thirty) + LabScenario.five.missDays(target: .thirty)
+            var fixture = LabScenario.five.item(target: .thirty, kind: .doItem)
             fixture.recordOutcome(.unsuccessful, on: LabScenario.start.advanced(by: afterSetback), attempt: nil)
             _scenario = State(initialValue: .five)
             _sample = State(initialValue: fixture)
@@ -25,7 +25,7 @@ struct ProgressionLab: View {
         }
         if arguments.contains("--lab-recovered") {
             _scenario = State(initialValue: .five)
-            _sample = State(initialValue: LabScenario.five.item(target: .standard, kind: .doItem))
+            _sample = State(initialValue: LabScenario.five.item(target: .thirty, kind: .doItem))
             _offset = State(initialValue: 62)
             _showsTable = State(initialValue: true)
         }
@@ -99,7 +99,7 @@ struct ProgressionLab: View {
                 }
                 .disabled(scenario == .unattended)
             }
-            Picker("Target lifetime", selection: $target) {
+            Picker("Simulation duration", selection: $target) {
                 ForEach(TargetLifetime.allCases) { Text("\($0.rawValue) days").tag($0) }
             }
             .pickerStyle(.segmented)

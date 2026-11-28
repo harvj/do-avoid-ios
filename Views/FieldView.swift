@@ -41,7 +41,7 @@ struct FieldRow: Identifiable {
     }
 
     static func ordered(_ items: [DoAvoidItem], on day: CivilDay, filter: FieldFilter) -> [Self] {
-        items.filter { !$0.isRetired && $0.lifecycle.start <= day && filter.includes($0.kind) }
+        items.filter { !$0.isRetired && $0.createdDay <= day && filter.includes($0.kind) }
             .map { Self(item: $0, day: day) }
             .sorted { lhs, rhs in
                 if lhs.item.kind != rhs.item.kind { return lhs.item.kind == .doItem }
@@ -90,12 +90,21 @@ struct FieldIndicatorSettings: DynamicProperty {
     }
 }
 
+private struct FieldContentHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct FieldView: View {
     let items: [DoAvoidItem]
     let day: CivilDay
     @Binding var filter: FieldFilter
     @Binding var tipIndex: Int
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var fieldContentHeight: CGFloat = 0
     var display = FieldDisplay()
     var onAdd: (() -> Void)?
     var onDisplaySettings: (() -> Void)?
@@ -110,6 +119,8 @@ struct FieldView: View {
                 let height = geometry.size.height
                 if visible.isEmpty {
                     EmptyStateView(filter: filter)
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(filterSwipe)
                 } else {
                     let rowHeight = max(90, visible.count == 1 ? height / 2 : height / CGFloat(visible.count))
                     ScrollView {
@@ -124,7 +135,15 @@ struct FieldView: View {
                                 fieldHelp.frame(minHeight: height / 2)
                             }
                         }
+                        .background {
+                            GeometryReader { content in
+                                Color.clear.preference(key: FieldContentHeight.self, value: content.size.height)
+                            }
+                        }
                     }
+                    .onPreferenceChange(FieldContentHeight.self) { fieldContentHeight = $0 }
+                    .highPriorityGesture(filterSwipe, including:
+                        max(fieldContentHeight, CGFloat(visible.count) * rowHeight) > height + 1 ? .none : .all)
                     .accessibilityIdentifier("field.rows")
                 }
             }
@@ -232,15 +251,19 @@ struct FieldView: View {
         }
     }
 
+    private var filterSwipe: some Gesture {
+        DragGesture(minimumDistance: 24).onEnded { drag in
+            if let selection = filter.swipe(drag.translation) { filter = selection }
+        }
+    }
+
     private var swipeGrip: some View {
         Image(systemName: "arrow.up.arrow.down")
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.secondary)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                if let selection = filter.swipe(drag.translation) { filter = selection }
-            })
+            .gesture(filterSwipe)
             .accessibilityLabel("Quick filter")
             .accessibilityValue(filter.title)
             .accessibilityIdentifier("field.filter.grip")
