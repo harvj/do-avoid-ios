@@ -284,7 +284,7 @@ enum GlassFieldSpace {
 }
 
 enum GlassReflection: String {
-    case edges, environment, individual, combined
+    case edges, environment, individual, combined, map, optical
 
     static let current: Self = {
         #if DOAVOID_LAB
@@ -293,7 +293,7 @@ enum GlassReflection: String {
             return reflection
         }
         #endif
-        return .combined
+        return .map
     }()
 
     var includesEnvironment: Bool { self == .environment || self == .combined }
@@ -396,6 +396,15 @@ private struct GlassOptics: View, Animatable {
     }
 
     private func drawReflections(in context: GraphicsContext, size: CGSize) {
+        if reflection == .map {
+            drawReflectionMap(in: context, size: size)
+            return
+        }
+        if reflection == .optical {
+            drawOpticalVariation(in: context, size: size)
+            return
+        }
+
         let width = size.width
         let press = Double(compression)
         let brightness = reflectionScale * (1 - 0.24 * press)
@@ -420,6 +429,52 @@ private struct GlassOptics: View, Animatable {
                       radiusX: width * material.spread * 0.65, radiusY: min(14, size.height * 0.16),
                       opacity: opacity * 0.40)
         }
+    }
+
+    private func drawReflectionMap(in context: GraphicsContext, size: CGSize) {
+        let period: CGFloat = 174
+        let paneOffset = (material.centerY - 0.48) * 96
+        let phase = (fieldY + paneOffset - 4 * compression).truncatingRemainder(dividingBy: period)
+        let window = context.resolve(Image("GlassWindowReflection"))
+        var reflection = context
+        reflection.opacity = (0.32 + material.intensity * 0.32) * reflectionScale
+            * (1 - 0.28 * Double(compression))
+        let horizontalShift = (material.centerX - 0.50) * size.width * 0.50 - 4 * compression
+        // Tile the light in Field coordinates and shift its sample per pane.
+        for tile in -1...Int(ceil(size.height / period)) + 1 {
+            reflection.draw(window, in: CGRect(x: horizontalShift, y: CGFloat(tile) * period - phase,
+                                                width: size.width, height: period))
+        }
+    }
+
+    private func drawOpticalVariation(in context: GraphicsContext, size: CGSize) {
+        let center = (0.55 + material.centerX * 0.41) * size.width
+        let spread = (0.07 + material.spread * 0.16) * size.width
+        let bow = (material.centerY - 0.40) * 125 * (1 - 0.55 * compression)
+        let offset = 4 * compression
+        let height = size.height
+
+        func bentReflection(shift: CGFloat) -> Path {
+            let left = center - spread + shift - offset
+            var path = Path()
+            path.move(to: CGPoint(x: left, y: -1))
+            path.addQuadCurve(to: CGPoint(x: left + bow * 0.72, y: height + 1),
+                              control: CGPoint(x: left + bow, y: height * 0.50))
+            path.addLine(to: CGPoint(x: left + spread * 1.55 + bow * 0.72, y: height + 1))
+            path.addQuadCurve(to: CGPoint(x: left + spread * 1.55, y: -1),
+                              control: CGPoint(x: left + spread * 1.55 + bow, y: height * 0.55))
+            path.closeSubpath()
+            return path
+        }
+
+        let strength = reflectionScale * (1 - 0.30 * Double(compression))
+        // The fainter displaced return is calculated from the same distorted boundary.
+        context.fill(bentReflection(shift: 7), with: .color(.white.opacity(0.07 * strength)))
+        context.fill(bentReflection(shift: 0), with: .linearGradient(
+            Gradient(colors: [.clear, .white.opacity((0.20 + material.intensity) * strength), .clear]),
+            startPoint: CGPoint(x: center - spread, y: 0),
+            endPoint: CGPoint(x: center + spread + abs(bow), y: 0)
+        ))
     }
 
     private func softLight(in context: GraphicsContext, center: CGPoint,
