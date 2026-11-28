@@ -104,30 +104,58 @@ final class FieldInteractionTests: XCTestCase {
 
     @MainActor
     func testFieldHelpFollowsVisibleCountAndPreference() throws {
-        let app = try launch()
-        let guide = app.staticTexts["How to read the Field"]
-        XCTAssertFalse(guide.exists)
-        app.buttons["field.filter.AVOIDs"].tap()
-        XCTAssertFalse(guide.exists)
-
         let empty = try launch(empty: true)
-        XCTAssertTrue(empty.staticTexts["How to read the Field"].waitForExistence(timeout: 5))
-        empty.buttons["field.filter.DOs"].tap()
-        XCTAssertTrue(empty.staticTexts["How to read the Field"].exists)
-        empty.buttons["Field display settings"].tap()
-        let toggle = empty.switches["Show help in Field with 0–1 items"]
-        XCTAssertEqual(toggle.value as? String, "1")
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertEqual(toggle.value as? String, "0")
-        empty.buttons["Done"].tap()
-        XCTAssertTrue(empty.staticTexts["One thing at a time."].waitForExistence(timeout: 5))
-        XCTAssertFalse(empty.staticTexts["How to read the Field"].exists)
-        empty.buttons["field.filter.All"].tap()
-        XCTAssertTrue(empty.buttons["field.filter.All"].isSelected)
-        empty.buttons["Field display settings"].tap()
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertEqual(toggle.value as? String, "1")
-        empty.buttons["Done"].tap()
+        assertEmptyField(empty)
+
+        let one = try launch(single: true)
+        setFieldHelp(true, in: one)
+        let guide = one.staticTexts["How to read the Field"]
+        let quiet = one.staticTexts["One thing at a time."]
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        one.buttons["field.filter.DOs"].tap()
+        XCTAssertTrue(guide.exists)
+        one.buttons["field.filter.AVOIDs"].tap()
+        assertEmptyField(one)
+        setFieldHelp(false, in: one)
+        assertEmptyField(one)
+        one.buttons["field.filter.All"].tap()
+        XCTAssertTrue(quiet.waitForExistence(timeout: 5))
+        XCTAssertFalse(guide.exists)
+        one.buttons["field.filter.DOs"].tap()
+        XCTAssertTrue(quiet.exists)
+        one.buttons["field.filter.AVOIDs"].tap()
+        assertEmptyField(one)
+
+        let emptyWithHelpOff = try launch(empty: true)
+        assertEmptyField(emptyWithHelpOff)
+        let many = try launch()
+        XCTAssertFalse(many.staticTexts["How to read the Field"].exists)
+        XCTAssertFalse(many.staticTexts["One thing at a time."].exists)
+        setFieldHelp(true, in: many)
+        XCTAssertFalse(many.staticTexts["How to read the Field"].exists)
+        many.buttons["field.filter.AVOIDs"].tap()
+        XCTAssertFalse(many.staticTexts["How to read the Field"].exists)
+        XCTAssertFalse(many.staticTexts["One thing at a time."].exists)
+    }
+
+    @MainActor
+    private func assertEmptyField(_ app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts["Nothing here yet."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Do / Avoid"].exists)
+        XCTAssertFalse(app.staticTexts["How to read the Field"].exists)
+        XCTAssertFalse(app.staticTexts["One thing at a time."].exists)
+    }
+
+    @MainActor
+    private func setFieldHelp(_ enabled: Bool, in app: XCUIApplication) {
+        app.buttons["Field display settings"].tap()
+        let toggle = app.switches["Show help in Field with one item"]
+        let desired = enabled ? "1" : "0"
+        if toggle.value as? String != desired {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(toggle.value as? String, desired)
+        app.buttons["Done"].tap()
     }
 
     @MainActor
@@ -148,7 +176,7 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Details for Late coffee"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["How to read the Field"].exists)
         app.buttons["field.filter.DOs"].tap()
-        XCTAssertTrue(app.staticTexts["How to read the Field"].exists)
+        assertEmptyField(app)
         XCTAssertFalse(app.buttons["Details for Late coffee"].exists)
         app.buttons["field.filter.AVOIDs"].tap()
         app.buttons["Details for Late coffee"].tap()
@@ -162,7 +190,7 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(empty: Bool = false) throws -> XCUIApplication {
+    private func launch(empty: Bool = false, single: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -184,10 +212,11 @@ final class FieldInteractionTests: XCTestCase {
                     "createdDay": stamp(start), "entries": entries, "isRetired": false,
                     "lifecycle": lifecycle, "pastLifecycles": []]
         }
-        let items = empty ? [] : [
+        let mixed = [
             item("Gold Do", kind: "doItem", age: 30, marks: 30, gold: true),
             item("Read now", kind: "doItem", age: 14, marks: 14)
         ] + (1...11).map { item("Avoid example \($0)", kind: "avoidItem", age: $0) }
+        let items = empty ? [] : single ? [mixed[1]] : mixed
         app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = String(decoding: try JSONSerialization.data(
             withJSONObject: ["version": 2, "items": items]
         ), as: UTF8.self)

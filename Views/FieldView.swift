@@ -99,22 +99,25 @@ struct FieldView: View {
             GeometryReader { geometry in
                 let visible = FieldRow.ordered(items, on: day, filter: filter)
                 let height = geometry.size.height
-                let rowHeight = max(90, visible.count == 1 ? height / 2 : height / CGFloat(max(1, visible.count)))
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(visible) { row in
-                            BarView(item: row.item, projection: row.projection, day: day, display: display,
-                                    onToggle: { onToggle(row.id) },
-                                    onDetails: onDetails.map { action in { action(row.id) } })
-                                .frame(minHeight: rowHeight)
-                        }
-                        if visible.count < 2 {
-                            fieldHelp
-                                .frame(minHeight: visible.isEmpty ? height : height / 2)
+                if visible.isEmpty {
+                    EmptyStateView()
+                } else {
+                    let rowHeight = max(90, visible.count == 1 ? height / 2 : height / CGFloat(visible.count))
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(visible) { row in
+                                BarView(item: row.item, projection: row.projection, day: day, display: display,
+                                        onToggle: { onToggle(row.id) },
+                                        onDetails: onDetails.map { action in { action(row.id) } })
+                                    .frame(minHeight: rowHeight)
+                            }
+                            if visible.count == 1 {
+                                fieldHelp.frame(minHeight: height / 2)
+                            }
                         }
                     }
+                    .accessibilityIdentifier("field.rows")
                 }
-                .accessibilityIdentifier("field.rows")
             }
             filterControl
             if let onAdd {

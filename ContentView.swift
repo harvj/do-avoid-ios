@@ -84,7 +84,7 @@ struct ContentView: View {
                         Toggle("Previous trophies", isOn: Binding(
                             get: { indicators.showsPrevious }, set: { indicators.showsPrevious = $0 }
                         ))
-                        Toggle("Show help in Field with 0–1 items", isOn: Binding(
+                        Toggle("Show help in Field with one item", isOn: Binding(
                             get: { indicators.showsHelp }, set: { indicators.showsHelp = $0 }
                         ))
                     } footer: {
