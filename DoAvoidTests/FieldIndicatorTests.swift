@@ -2,15 +2,23 @@ import XCTest
 @testable import DoAvoid
 
 final class FieldIndicatorTests: XCTestCase {
-    func testGlassPressMotionDisplacesOnlyWhilePressedAndAllowsReduceMotion() {
+    func testGlassPressCompressesOnlyOpticalDepthAndAllowsReduceMotion() {
         let resting = GlassPaneMotion(pressed: false, reduceMotion: false)
         let pressed = GlassPaneMotion(pressed: true, reduceMotion: false)
         let reduced = GlassPaneMotion(pressed: true, reduceMotion: true)
-        XCTAssertEqual(resting.displacement, 0)
-        XCTAssertTrue((1...2).contains(pressed.displacement))
+        for profile in GlassOpticalProfile.allCases {
+            let atRest = profile.edgeDepth(compression: resting.compression)
+            let held = profile.edgeDepth(compression: pressed.compression)
+            XCTAssertGreaterThan(held, 0)
+            XCTAssertLessThan(held, atRest)
+            XCTAssertEqual(profile.edgeDepth(compression: reduced.compression), held)
+        }
         XCTAssertNotNil(pressed.animation)
-        XCTAssertEqual(reduced.displacement, 0)
         XCTAssertNil(reduced.animation)
+        XCTAssertLessThan(GlassOpticalProfile.subtle.edgeDepth(compression: 0),
+                          GlassOpticalProfile.balanced.edgeDepth(compression: 0))
+        XCTAssertLessThan(GlassOpticalProfile.balanced.edgeDepth(compression: 0),
+                          GlassOpticalProfile.pronounced.edgeDepth(compression: 0))
     }
 
     func testBuildInformationDistinguishesEditionsAndSourceStates() {

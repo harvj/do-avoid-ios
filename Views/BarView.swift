@@ -77,16 +77,12 @@ struct BarView: View {
     var body: some View {
         if display.appearance == .glass {
             let motion = GlassPaneMotion(pressed: panePressed, reduceMotion: reduceMotion)
-            pane
-                .overlay {
-                    GlassOptics(pressed: panePressed)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                .offset(y: motion.displacement)
-                .background(fill)
-                .clipped()
-                .animation(motion.animation, value: panePressed)
+            pane.overlay {
+                GlassOptics(profile: .current, compression: motion.compression)
+                    .animation(motion.animation, value: motion.compression)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         } else {
             pane
         }
@@ -213,7 +209,7 @@ struct GlassPaneMotion {
     let pressed: Bool
     let reduceMotion: Bool
 
-    var displacement: CGFloat { pressed && !reduceMotion ? 1.3 : 0 }
+    var compression: CGFloat { pressed ? 1 : 0 }
 
     var animation: Animation? {
         reduceMotion ? nil : .easeOut(duration: pressed ? 0.055 : 0.15)
@@ -243,22 +239,96 @@ private struct GlassPaneButtonStyle: ButtonStyle {
     }
 }
 
-private struct GlassOptics: View {
+enum GlassOpticalProfile: String, CaseIterable {
+    case subtle, balanced, pronounced
+
+    static let current: Self = {
+        #if DOAVOID_LAB
+        if let name = ProcessInfo.processInfo.environment["DOAVOID_GLASS_PROFILE"],
+           let profile = Self(rawValue: name) {
+            return profile
+        }
+        #endif
+        return .balanced
+    }()
+
+    private var restingDepth: CGFloat {
+        switch self {
+        case .subtle: return 2
+        case .balanced: return 3.8
+        case .pronounced: return 5.5
+        }
+    }
+
+    var strength: Double {
+        switch self {
+        case .subtle: return 0.62
+        case .balanced: return 1
+        case .pronounced: return 1.36
+        }
+    }
+
+    func edgeDepth(compression: CGFloat) -> CGFloat {
+        restingDepth * (1 - 0.64 * compression)
+    }
+}
+
+private struct GlassOptics: View, Animatable {
     @Environment(\.displayScale) private var displayScale
-    let pressed: Bool
+    let profile: GlassOpticalProfile
+    var compression: CGFloat
+
+    var animatableData: CGFloat {
+        get { compression }
+        set { compression = newValue }
+    }
 
     var body: some View {
-        Rectangle()
-            .fill(LinearGradient(colors: [.white.opacity(pressed ? 0.05 : 0.024), .clear,
-                                          .black.opacity(pressed ? 0.012 : 0.022)],
-                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay(alignment: .top) {
-                Rectangle().fill(.white.opacity(pressed ? 0.13 : 0.28))
-                    .frame(height: 1 / displayScale)
+        Canvas { context, size in
+            let pixel = 1 / displayScale
+            let depth = profile.edgeDepth(compression: compression)
+            let strength = profile.strength
+            let press = Double(compression)
+            let width = size.width
+            let bottom = size.height
+
+            func stripe(_ rect: CGRect, _ color: Color) {
+                context.fill(Path(rect), with: .color(color))
             }
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(.black.opacity(pressed ? 0.22 : 0.17))
-                    .frame(height: (pressed ? 1 : 2) / displayScale)
-            }
+
+            // The exposed front edge and refracted lip define the pane's thickness.
+            stripe(CGRect(x: 0, y: 0, width: width, height: pixel),
+                   .white.opacity(strength * (0.66 - 0.27 * press)))
+            stripe(CGRect(x: 0, y: depth, width: width, height: pixel),
+                   .black.opacity(strength * (0.25 - 0.10 * press)))
+
+            // A localized edge shadow separates the glass from the printed surface.
+            let shadowStart = depth + pixel
+            context.fill(Path(CGRect(x: 0, y: shadowStart, width: width, height: depth)), with: .linearGradient(
+                Gradient(colors: [.black.opacity(strength * (0.28 - 0.12 * press)), .clear]),
+                startPoint: CGPoint(x: 0, y: shadowStart),
+                endPoint: CGPoint(x: 0, y: shadowStart + depth)
+            ))
+
+            // One directional reflection, confined to the top edge face.
+            context.fill(Path(CGRect(x: 0, y: pixel, width: width, height: max(pixel, depth - pixel))),
+                         with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: .white.opacity(strength * (0.38 - 0.13 * press)), location: 0),
+                    .init(color: .white.opacity(strength * 0.09), location: 0.50),
+                    .init(color: .clear, location: 0.83)
+                ]),
+                startPoint: .zero, endPoint: CGPoint(x: width, y: 0)
+            ))
+
+            // The lower edge faces away from the light and resolves to a dark seam.
+            let lowerLip = bottom - depth
+            stripe(CGRect(x: 0, y: lowerLip, width: width, height: pixel), .white.opacity(strength * 0.27))
+            context.fill(Path(CGRect(x: 0, y: lowerLip + pixel, width: width, height: max(pixel, depth - pixel))),
+                         with: .linearGradient(
+                Gradient(colors: [.clear, .black.opacity(strength * (0.34 + 0.07 * press))]),
+                startPoint: CGPoint(x: 0, y: lowerLip), endPoint: CGPoint(x: 0, y: bottom)
+            ))
+        }
     }
 }
