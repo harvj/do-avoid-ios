@@ -106,43 +106,63 @@ final class FieldInteractionTests: XCTestCase {
     func testFieldHelpFollowsVisibleCountAndPreference() throws {
         let empty = try launch(empty: true)
         assertEmptyField(empty)
+        empty.buttons["field.filter.DOs"].tap()
+        assertEmptyField(empty, heading: "DO", message: "Nothing to do yet.")
+        empty.buttons["field.filter.AVOIDs"].tap()
+        assertEmptyField(empty, heading: "AVOID", message: "Nothing to avoid yet.")
 
         let one = try launch(single: true)
         setFieldHelp(true, in: one)
-        let guide = one.staticTexts["How to read the Field"]
+        let tip = one.staticTexts["field.tip.text"]
         let quiet = one.staticTexts["One thing at a time."]
-        XCTAssertTrue(guide.waitForExistence(timeout: 5))
-        one.buttons["field.filter.DOs"].tap()
-        XCTAssertTrue(guide.exists)
+        let next = one.buttons["Next tip"]
+        let previous = one.buttons["Previous tip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 5))
+        let firstTip = tip.label
+        XCTAssertFalse(one.staticTexts["How to read the Field"].exists)
+        previous.tap()
+        XCTAssertNotEqual(tip.label, firstTip)
+        next.tap()
+        XCTAssertEqual(tip.label, firstTip)
+        next.tap()
+        let secondTip = tip.label
+        XCTAssertNotEqual(secondTip, firstTip)
+
         one.buttons["field.filter.AVOIDs"].tap()
-        assertEmptyField(one)
+        assertEmptyField(one, heading: "AVOID", message: "Nothing to avoid yet.")
+        one.buttons["field.filter.DOs"].tap()
+        XCTAssertEqual(tip.label, secondTip)
+        one.buttons["Details for Read now"].tap()
+        one.buttons["How to read the Field"].tap()
+        XCTAssertTrue(one.staticTexts[firstTip].exists)
+        XCTAssertTrue(one.staticTexts[secondTip].exists)
+        one.buttons["Done"].tap()
+        XCTAssertEqual(tip.label, secondTip)
+
         setFieldHelp(false, in: one)
-        assertEmptyField(one)
-        one.buttons["field.filter.All"].tap()
         XCTAssertTrue(quiet.waitForExistence(timeout: 5))
-        XCTAssertFalse(guide.exists)
-        one.buttons["field.filter.DOs"].tap()
-        XCTAssertTrue(quiet.exists)
+        XCTAssertTrue(one.staticTexts["Add another behavior whenever you're ready."].exists)
+        XCTAssertFalse(tip.exists)
         one.buttons["field.filter.AVOIDs"].tap()
-        assertEmptyField(one)
+        assertEmptyField(one, heading: "AVOID", message: "Nothing to avoid yet.")
 
         let emptyWithHelpOff = try launch(empty: true)
         assertEmptyField(emptyWithHelpOff)
         let many = try launch()
-        XCTAssertFalse(many.staticTexts["How to read the Field"].exists)
+        XCTAssertFalse(many.staticTexts["Field tip"].exists)
         XCTAssertFalse(many.staticTexts["One thing at a time."].exists)
         setFieldHelp(true, in: many)
-        XCTAssertFalse(many.staticTexts["How to read the Field"].exists)
         many.buttons["field.filter.AVOIDs"].tap()
-        XCTAssertFalse(many.staticTexts["How to read the Field"].exists)
+        XCTAssertFalse(many.staticTexts["Field tip"].exists)
         XCTAssertFalse(many.staticTexts["One thing at a time."].exists)
     }
 
     @MainActor
-    private func assertEmptyField(_ app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts["Nothing here yet."].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Do / Avoid"].exists)
-        XCTAssertFalse(app.staticTexts["How to read the Field"].exists)
+    private func assertEmptyField(_ app: XCUIApplication, heading: String = "Do / Avoid",
+                                  message: String = "Nothing here yet.") {
+        XCTAssertTrue(app.staticTexts[message].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[heading].exists)
+        XCTAssertFalse(app.staticTexts["Field tip"].exists)
         XCTAssertFalse(app.staticTexts["One thing at a time."].exists)
     }
 
@@ -174,9 +194,9 @@ final class FieldInteractionTests: XCTestCase {
         title.typeText("Late coffee")
         app.buttons["Add AVOID"].tap()
         XCTAssertTrue(app.buttons["Details for Late coffee"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["How to read the Field"].exists)
+        XCTAssertTrue(app.staticTexts["Field tip"].exists)
         app.buttons["field.filter.DOs"].tap()
-        assertEmptyField(app)
+        assertEmptyField(app, heading: "DO", message: "Nothing to do yet.")
         XCTAssertFalse(app.buttons["Details for Late coffee"].exists)
         app.buttons["field.filter.AVOIDs"].tap()
         app.buttons["Details for Late coffee"].tap()

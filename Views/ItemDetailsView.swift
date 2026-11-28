@@ -126,15 +126,22 @@ struct ItemDetailsView: View {
 }
 
 struct FieldReadingGuide: View {
+    static let entries = [
+        (text: "DO marks a completion. AVOID marks a violation.", icon: "hand.tap"),
+        (text: "The bar color shows the current level. Gold is Level 7.", icon: "square.stack"),
+        (text: "The clock estimates successful days to the next level. Its ring shows progress within this level.", icon: "circle"),
+        (text: "A dotted circle marks provisional avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
+        (text: "Setbacks can lower the level. Success speeds up recovery until the previous best is reached.", icon: "arrow.up.right"),
+        (text: "A filled trophy marks this completion. An outline marks previous completions.", icon: "trophy"),
+        (text: "Archived items stay in history and leave the active Field.", icon: "archivebox"),
+    ]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Label("DO marks a completion. AVOID marks a violation.", systemImage: "hand.tap")
-            Label("The bar color shows the current level. Gold is Level 7.", systemImage: "square.stack")
-            Label("The clock estimates successful days to the next level. Its ring shows progress within this level.", systemImage: "circle")
-            Label("A dotted circle marks provisional avoidance. Confirm earlier dates to qualify for completion.", systemImage: "circle.dotted")
-            Label("Setbacks can lower the level. Success speeds up recovery until the previous best is reached.", systemImage: "arrow.up.right")
-            Label("A filled trophy marks this completion. An outline marks previous completions.", systemImage: "trophy")
-            Label("Archived items stay in history and leave the active Field.", systemImage: "archivebox")
+            ForEach(Self.entries.indices, id: \.self) { index in
+                let entry = Self.entries[index]
+                Label(entry.text, systemImage: entry.icon)
+            }
         }
         .font(.footnote)
         .foregroundStyle(.secondary)

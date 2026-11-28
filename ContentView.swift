@@ -22,6 +22,7 @@ struct ContentView: View {
 
     @State private var appMode: AppMode = .field
     @State private var fieldFilter: FieldFilter = .all
+    @State private var fieldTipIndex = 0
     @State private var showsFieldSettings = false
     @State private var showsArchive = false
     @State private var details: DoAvoidItem?
@@ -152,7 +153,7 @@ struct ContentView: View {
         } else {
             switch appMode {
             case .field:
-                FieldView(items: store.items, day: store.today, filter: $fieldFilter,
+                FieldView(items: store.items, day: store.today, filter: $fieldFilter, tipIndex: $fieldTipIndex,
                           display: indicators.display, onAdd: openCreate,
                           onDisplaySettings: { showsFieldSettings = true },
                           onArchive: { showsArchive = true },

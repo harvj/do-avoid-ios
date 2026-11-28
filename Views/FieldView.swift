@@ -86,6 +86,7 @@ struct FieldView: View {
     let items: [DoAvoidItem]
     let day: CivilDay
     @Binding var filter: FieldFilter
+    @Binding var tipIndex: Int
     @Environment(\.dynamicTypeSize) private var textSize
     var display = FieldDisplay()
     var onAdd: (() -> Void)?
@@ -100,7 +101,7 @@ struct FieldView: View {
                 let visible = FieldRow.ordered(items, on: day, filter: filter)
                 let height = geometry.size.height
                 if visible.isEmpty {
-                    EmptyStateView()
+                    EmptyStateView(filter: filter)
                 } else {
                     let rowHeight = max(90, visible.count == 1 ? height / 2 : height / CGFloat(visible.count))
                     ScrollView {
@@ -142,21 +143,48 @@ struct FieldView: View {
     }
 
     private var fieldHelp: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             if display.showsHelp {
-                Text("How to read the Field").font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                FieldReadingGuide()
-            } else {
-                Text("One thing at a time.").font(.body)
+                Text("Field tip")
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Text(FieldReadingGuide.entries[tipIndex].text)
+                    .font(.body)
+                    .accessibilityIdentifier("field.tip.text")
+                HStack(spacing: 16) {
+                    tipButton("Previous tip", symbol: "chevron.backward", offset: -1)
+                    tipButton("Next tip", symbol: "chevron.forward", offset: 1)
+                }
+            } else {
+                Text("One thing at a time.")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Add another behavior whenever you're ready.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
             }
         }
+        .multilineTextAlignment(.center)
         .frame(maxWidth: 440)
         .padding(.horizontal, 24)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity)
+    }
+
+    private func tipButton(_ label: String, symbol: String, offset: Int) -> some View {
+        Button {
+            let count = FieldReadingGuide.entries.count
+            tipIndex = (tipIndex + offset + count) % count
+        } label: {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var filterControl: some View {
