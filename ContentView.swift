@@ -73,6 +73,14 @@ struct ContentView: View {
             NavigationStack {
                 Form {
                     Section {
+                        Picker("Field appearance", selection: Binding(
+                            get: { indicators.appearance }, set: { indicators.appearance = $0 }
+                        )) {
+                            ForEach(FieldAppearance.allCases, id: \.self) { appearance in
+                                Text(appearance.rawValue).tag(appearance)
+                            }
+                        }
+                        .accessibilityIdentifier("field.appearance")
                         Toggle("DO / AVOID labels", isOn: Binding(
                             get: { indicators.showsTypeLabels }, set: { indicators.showsTypeLabels = $0 }
                         ))
@@ -158,7 +166,9 @@ struct ContentView: View {
                           onDisplaySettings: { showsFieldSettings = true },
                           onArchive: { showsArchive = true },
                           onDetails: { id in details = store.items.first { $0.id == id } }) { id in
-                    store.toggleToday(for: id)
+                    if store.toggleToday(for: id), indicators.appearance == .glass {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
                 }
             case .create:
                 CreateItemView(store: store, onDone: closeCreate)

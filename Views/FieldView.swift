@@ -53,7 +53,13 @@ struct FieldRow: Identifiable {
     }
 }
 
+enum FieldAppearance: String, CaseIterable {
+    case flat = "Flat"
+    case glass = "Glass"
+}
+
 struct FieldDisplay {
+    var appearance: FieldAppearance = .flat
     var labels = true
     var clocks = true
     var provisional = true
@@ -62,6 +68,7 @@ struct FieldDisplay {
 }
 
 struct FieldIndicatorSettings: DynamicProperty {
+    @AppStorage var appearance: FieldAppearance
     @AppStorage var showsTypeLabels: Bool
     @AppStorage var showsClocks: Bool
     @AppStorage var showsProvisional: Bool
@@ -69,6 +76,7 @@ struct FieldIndicatorSettings: DynamicProperty {
     @AppStorage var showsHelp: Bool
 
     init(store: UserDefaults? = nil) {
+        _appearance = AppStorage(wrappedValue: FieldAppearance.flat, "field.appearance", store: store)
         _showsTypeLabels = AppStorage(wrappedValue: true, "field.showsTypeLabels", store: store)
         _showsClocks = AppStorage(wrappedValue: true, "field.showsClocks", store: store)
         _showsProvisional = AppStorage(wrappedValue: true, "field.showsProvisional", store: store)
@@ -77,7 +85,7 @@ struct FieldIndicatorSettings: DynamicProperty {
     }
 
     var display: FieldDisplay {
-        FieldDisplay(labels: showsTypeLabels, clocks: showsClocks,
+        FieldDisplay(appearance: appearance, labels: showsTypeLabels, clocks: showsClocks,
                      provisional: showsProvisional, previous: showsPrevious, showsHelp: showsHelp)
     }
 }

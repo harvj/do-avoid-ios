@@ -2,6 +2,17 @@ import XCTest
 @testable import DoAvoid
 
 final class FieldIndicatorTests: XCTestCase {
+    func testGlassPressMotionDisplacesOnlyWhilePressedAndAllowsReduceMotion() {
+        let resting = GlassPaneMotion(pressed: false, reduceMotion: false)
+        let pressed = GlassPaneMotion(pressed: true, reduceMotion: false)
+        let reduced = GlassPaneMotion(pressed: true, reduceMotion: true)
+        XCTAssertEqual(resting.displacement, 0)
+        XCTAssertTrue((1...2).contains(pressed.displacement))
+        XCTAssertNotNil(pressed.animation)
+        XCTAssertEqual(reduced.displacement, 0)
+        XCTAssertNil(reduced.animation)
+    }
+
     func testBuildInformationDistinguishesEditionsAndSourceStates() {
         let sha = String(repeating: "abcdef0123", count: 4)
         let clean = AppBuildInformation(bundleIdentifier: "com.jimharvey.DoAvoid", version: "0.4.1",
@@ -71,6 +82,9 @@ final class FieldIndicatorTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
         let settings = FieldIndicatorSettings(store: defaults)
+        XCTAssertEqual(settings.appearance, .flat)
+        settings.appearance = .glass
+        XCTAssertEqual(FieldIndicatorSettings(store: defaults).display.appearance, .glass)
         XCTAssertTrue(settings.showsTypeLabels)
         XCTAssertTrue(settings.showsClocks)
         XCTAssertTrue(settings.showsProvisional)

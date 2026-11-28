@@ -2,6 +2,57 @@ import XCTest
 
 final class FieldInteractionTests: XCTestCase {
     @MainActor
+    func testGlassPersistsAndCancelledPressKeepsDailyState() throws {
+        let app = try launch()
+        let field = app.scrollViews["field.rows"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        func bar(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", title))
+                .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+        }
+        let row = bar("Read now")
+        let details = app.buttons["Details for Read now"]
+        func selectAppearance(_ title: String) {
+            app.buttons["Field display settings"].tap()
+            app.descendants(matching: .any)["field.appearance"].firstMatch.tap()
+            app.buttons[title].tap()
+            app.buttons["Done"].tap()
+        }
+        selectAppearance("Flat")
+        let initialFrame = row.frame
+        let detailsFrame = details.frame
+        selectAppearance("Glass")
+        XCTAssertEqual(row.frame, initialFrame)
+        XCTAssertEqual(details.frame, detailsFrame)
+
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5))
+        start.press(forDuration: 1.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -130)))
+        XCTAssertTrue((row.value as? String)?.contains("not yet completed") == true)
+        app.buttons["field.filter.DOs"].tap()
+        row.tap()
+        XCTAssertTrue((row.value as? String)?.contains("completed today") == true)
+        row.tap()
+        XCTAssertTrue((row.value as? String)?.contains("not yet completed") == true)
+        details.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["field.filter.DOs"].isSelected)
+        let grip = app.descendants(matching: .any)["field.filter.grip"]
+        drag(from: grip, up: true)
+        XCTAssertTrue(app.buttons["field.filter.All"].isSelected)
+        field.swipeDown()
+        XCTAssertTrue(app.buttons["field.filter.All"].isSelected)
+
+        app.launch()
+        app.buttons["Field display settings"].tap()
+        let preference = app.descendants(matching: .any)["field.appearance"].firstMatch
+        preference.tap()
+        XCTAssertTrue(app.buttons["Glass"].isSelected)
+        app.buttons["Flat"].tap()
+        app.buttons["Done"].tap()
+    }
+
+    @MainActor
     func testDailyStatusAndGoldAccessibilityThroughNativeInteractions() throws {
         let app = try launch()
         let dos = app.buttons["field.filter.DOs"]

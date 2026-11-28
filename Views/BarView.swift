@@ -44,6 +44,10 @@ struct BarView: View {
     var onDetails: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var panePressed = false
+
+    private var fill: Color { ProgressionSkin.fill(for: item.kind, level: projection.level) }
 
     private var daily: FieldDailyIndicator {
         FieldDailyIndicator(status: item.status(on: day), completed: projection.completed)
@@ -71,6 +75,24 @@ struct BarView: View {
     }
 
     var body: some View {
+        if display.appearance == .glass {
+            let motion = GlassPaneMotion(pressed: panePressed, reduceMotion: reduceMotion)
+            pane
+                .overlay {
+                    GlassOptics(pressed: panePressed)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                .offset(y: motion.displacement)
+                .background(fill)
+                .clipped()
+                .animation(motion.animation, value: panePressed)
+        } else {
+            pane
+        }
+    }
+
+    private var pane: some View {
         HStack(spacing: 0) {
             Button {
                 if projection.completed { onDetails?() } else { onToggle() }
@@ -102,7 +124,7 @@ struct BarView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .modifier(FieldPaneButtonStyle(appearance: display.appearance, pressed: $panePressed))
             .accessibilityLabel(display.labels ? "\(type), \(item.title)" : item.title)
             .accessibilityValue(accessibleStatus)
             .accessibilityHint(projection.completed ? "Opens completion details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
@@ -120,7 +142,7 @@ struct BarView: View {
             }
         }
         .foregroundStyle(ink)
-        .background(ProgressionSkin.fill(for: item.kind, level: projection.level))
+        .background(fill)
     }
 
     private var helperColumn: some View {
@@ -183,5 +205,60 @@ struct BarView: View {
                 .dynamicTypeSize(...DynamicTypeSize.large)
         }
         .frame(width: 34, height: 34)
+    }
+}
+
+
+struct GlassPaneMotion {
+    let pressed: Bool
+    let reduceMotion: Bool
+
+    var displacement: CGFloat { pressed && !reduceMotion ? 1.3 : 0 }
+
+    var animation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: pressed ? 0.055 : 0.15)
+    }
+}
+
+private struct FieldPaneButtonStyle: ViewModifier {
+    let appearance: FieldAppearance
+    @Binding var pressed: Bool
+
+    func body(content: Content) -> some View {
+        if appearance == .glass {
+            content.buttonStyle(GlassPaneButtonStyle(pressed: $pressed))
+        } else {
+            content.buttonStyle(.plain)
+        }
+    }
+}
+
+private struct GlassPaneButtonStyle: ButtonStyle {
+    @Binding var pressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { pressed = $0 }
+            .onDisappear { pressed = false }
+    }
+}
+
+private struct GlassOptics: View {
+    @Environment(\.displayScale) private var displayScale
+    let pressed: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(LinearGradient(colors: [.white.opacity(pressed ? 0.05 : 0.024), .clear,
+                                          .black.opacity(pressed ? 0.012 : 0.022)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(alignment: .top) {
+                Rectangle().fill(.white.opacity(pressed ? 0.13 : 0.28))
+                    .frame(height: 1 / displayScale)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(.black.opacity(pressed ? 0.22 : 0.17))
+                    .frame(height: (pressed ? 1 : 2) / displayScale)
+            }
     }
 }
