@@ -82,6 +82,13 @@ enum ProgressionTimelapse {
         var foundRegression = false
         var foundRecovery = false
         var foundContinuation = false
+        var capturedCollections: Set<Int> = []
+        let milestones = [
+            1: "One yellow", 4: "Four yellow", 5: "One silver",
+            8: "One silver and three yellow", 10: "One gold",
+            11: "One gold and one yellow", 17: "One gold, one silver and two yellow",
+            20: "Two gold", 25: "Two gold and one silver",
+        ]
         let keyDays: Set<Int> = [1, 5, 10, 15, 20, 25, 30, 31, 365, days]
 
         func frame(dayNumber: Int, caption: String) throws {
@@ -147,15 +154,9 @@ enum ProgressionTimelapse {
             }
 
             let completed = store.items.filter { !$0.isRetired && $0.lifecycle.trophy != nil }
-            if let steady = completed.first(where: { $0.id == items[0].id }) {
-                switch steady.trophyCount {
-                case 1: captions.append("First Level 7 · first yellow")
-                case 5: captions.append("Fifth cycle · first silver")
-                case 10: captions.append("Tenth cycle · first gold")
-                case 11: captions.append("Gold and yellow together")
-                case 25: captions.append("Two gold and one silver")
-                default: break
-                }
+            let completedSteadyCycle = completed.contains { $0.id == items[0].id }
+            if completedSteadyCycle && store.items[0].trophyCount == 1 {
+                captions.append("First Level 7")
             }
             try frame(dayNumber: number, caption: captions.joined(separator: " · "))
 
@@ -165,14 +166,23 @@ enum ProgressionTimelapse {
                     throw ExportFailure.storeWrite
                 }
             }
-            if !completed.isEmpty && (!foundContinuation || !captions.isEmpty) {
-                let note = foundContinuation ? "Continue · next cycles start tomorrow" : "First Continue and Stop · next cycle starts tomorrow"
-                try frame(dayNumber: number, caption: note)
+            let steady = store.items[0]
+            let collectionCaption = completedSteadyCycle ? milestones[steady.previousTrophies] : nil
+            if !completed.isEmpty && (!foundContinuation || !captions.isEmpty || collectionCaption != nil) {
+                let note = foundContinuation ? "Continue · next cycle starts tomorrow" : "First Continue and Stop"
+                if let collectionCaption {
+                    capturedCollections.insert(steady.previousTrophies)
+                    try frame(dayNumber: number, caption: collectionCaption + " · " + note)
+                } else {
+                    try frame(dayNumber: number, caption: note)
+                }
                 foundContinuation = true
             }
         }
 
-        guard foundRegression, foundRecovery, foundContinuation, store.items[0].trophyCount == days / 30,
+        let expectedCollections = Set(milestones.keys.filter { $0 <= days / 30 })
+        guard capturedCollections == expectedCollections,
+              foundRegression, foundRecovery, foundContinuation, store.items[0].trophyCount == days / 30,
               store.items[7].isRetired, store.items[7].trophyCount == 1 else { throw ExportFailure.missingMilestone }
         let hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
         var report = """
@@ -203,7 +213,6 @@ enum ProgressionTimelapse {
 
     private static func render(items: [DoAvoidItem], day: CivilDay, marker: Frame,
                                appearance: FieldAppearance, to url: URL) throws {
-        let tiers = TrophyDisplay(completedCycles: items[0].trophyCount)
         let view = VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -212,10 +221,7 @@ enum ProgressionTimelapse {
                         .font(.caption).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                ForEach(TrophyTier.allCases.filter { tiers[$0] > 0 }, id: \.self) { tier in
-                    TrophyEmblem(tier: tier)
-                    Text(tiers[tier].formatted()).font(.caption.monospacedDigit())
-                }
+
             }
             .frame(height: 51)
             .padding(.horizontal, 14)

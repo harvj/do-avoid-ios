@@ -148,7 +148,7 @@ struct FieldReadingGuide: View {
         (text: "The clock estimates successful days to the next level. Its ring shows progress within this level.", icon: "circle"),
         (text: "A dotted circle marks provisional avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
         (text: "Setbacks can lower the level. Success speeds up recovery until the previous best is reached.", icon: "arrow.up.right"),
-        (text: "The trophy by the clock marks a cycle awaiting your choice. The small colored badge shows your highest previous trophy tier.", icon: "trophy"),
+        (text: "The trophy by the clock marks a cycle awaiting your choice. The trophies below the title show your collection from previous cycles.", icon: "trophy"),
         (text: "Archived items stay in history and leave the active Field.", icon: "archivebox"),
     ]
 

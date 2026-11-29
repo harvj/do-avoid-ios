@@ -42,7 +42,13 @@ struct TrophyDisplay: Equatable {
         }
     }
 
-    var highest: TrophyTier? {
-        TrophyTier.allCases.first { self[$0] > 0 }
+    var emblemCount: Int { gold + silver + yellow }
+
+    func visibleTiers(limit: Int) -> [TrophyTier] {
+        var tiers: [TrophyTier] = []
+        for tier in TrophyTier.allCases {
+            tiers.append(contentsOf: repeatElement(tier, count: min(self[tier], limit - tiers.count)))
+        }
+        return tiers
     }
 }

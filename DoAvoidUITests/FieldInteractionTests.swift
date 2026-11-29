@@ -2,6 +2,44 @@ import XCTest
 
 final class FieldInteractionTests: XCTestCase {
     @MainActor
+    func testAccumulatedCollectionPreservesControlsAndPreference() throws {
+        let app = try launch(trophyCollection: true)
+        let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Read now"))
+            .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+        let details = app.buttons["Details for Read now"]
+        func setVisibility(_ shown: Bool) {
+            app.buttons["Field display settings"].tap()
+            let setting = app.switches["Previous trophies"]
+            let desired = shown ? "1" : "0"
+            if setting.value as? String != desired {
+                setting.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            }
+            XCTAssertEqual(setting.value as? String, desired)
+            app.buttons["Done"].tap()
+        }
+        setVisibility(true)
+        XCTAssertTrue((bar.value as? String)?.contains("1 gold, 1 silver, 2 yellow") == true)
+        let detailsFrame = details.frame
+        setVisibility(false)
+        XCTAssertFalse((bar.value as? String)?.contains("previous completions") == true)
+        XCTAssertEqual(details.frame, detailsFrame)
+        app.launch()
+        XCTAssertFalse((bar.value as? String)?.contains("previous completions") == true)
+        setVisibility(true)
+        bar.tap()
+        XCTAssertTrue((bar.value as? String)?.contains("completed today") == true)
+        details.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "Completed cycles"
+        )).firstMatch.waitForExistence(timeout: 5))
+        for (tier, count) in [("Gold", 1), ("Silver", 1), ("Yellow", 2)] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS %@ AND label CONTAINS %@", tier, String(count)
+            )).firstMatch.exists)
+        }
+    }
+
+    @MainActor
     func testGlassPersistsAndCancelledPressKeepsDailyState() throws {
         let app = try launch()
         let field = app.scrollViews["field.rows"]
@@ -321,7 +359,7 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(empty: Bool = false, single: Bool = false, shortMixed: Bool = false) throws -> XCUIApplication {
+    private func launch(empty: Bool = false, single: Bool = false, shortMixed: Bool = false, trophyCollection: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -348,7 +386,22 @@ final class FieldInteractionTests: XCTestCase {
             item("Read now", kind: "doItem", age: 14, marks: 14)
         ] + (1...11).map { item("Avoid example \($0)", kind: "avoidItem", age: $0) }
         let items: [[String: Any]]
-        if empty { items = [] }
+        if trophyCollection {
+            var collecting = mixed[1]
+            let activeStart = calendar.date(byAdding: .day, value: -14, to: today)!
+            let firstStart = calendar.date(byAdding: .day, value: -17 * 30, to: activeStart)!
+            collecting["createdAt"] = firstStart.timeIntervalSinceReferenceDate
+            collecting["createdDay"] = stamp(firstStart)
+            collecting["pastLifecycles"] = (0..<17).map { index -> [String: Any] in
+                let start = calendar.date(byAdding: .day, value: index * 30, to: firstStart)!
+                let end = calendar.date(byAdding: .day, value: 29, to: start)!
+                return ["lifecycle": ["start": stamp(start), "target": 30, "closedOn": stamp(end),
+                                     "trophy": ["earnedOn": stamp(end), "acknowledgedOn": stamp(end)]],
+                        "entries": []]
+            }
+            items = [collecting]
+        }
+        else if empty { items = [] }
         else if single { items = [mixed[1]] }
         else if shortMixed { items = [mixed[1], mixed[mixed.count - 1]] }
         else { items = mixed }

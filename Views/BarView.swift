@@ -57,22 +57,36 @@ struct BarView: View {
     private var ink: Color { ProgressionSkin.ink(for: item.kind, level: projection.level) }
     private var type: String { item.kind == .doItem ? "DO" : "AVOID" }
     private var provisional: Bool { display.provisional && projection.provisionalDays > 0 && !projection.completed }
-    private var previous: Bool { display.previous && item.previousTrophies > 0 }
+    private var earnedTrophies: TrophyDisplay? {
+        guard display.previous, item.previousTrophies > 0 else { return nil }
+        return TrophyDisplay(completedCycles: item.previousTrophies)
+    }
     private var forecast: ProgressionForecast? { display.clocks ? projection.forecast : nil }
     private var accessibleStatus: String {
-        if projection.completed { return daily.accessibilityValue }
-        if day < item.lifecycle.start { return "Level 1, next cycle starts tomorrow" }
-        var values = ["Level \(projection.level)", daily.accessibilityValue]
-        if provisional { values.append("Includes provisional avoidance") }
-        if display.clocks, let forecast {
-            if let days = forecast.days {
-                values.append("\(days) estimated successful \(days == 1 ? "day" : "days") to level \(forecast.nextLevel)")
-                if forecast.nextLevel == 7 && item.kind == .avoidItem { values.append("Completion requires confirmation") }
-            } else {
-                values.append("Completion awaiting confirmation")
+        var values: [String]
+        if projection.completed {
+            values = [daily.accessibilityValue]
+        } else if day < item.lifecycle.start {
+            values = ["Level 1, next cycle starts tomorrow"]
+        } else {
+            values = ["Level \(projection.level)", daily.accessibilityValue]
+            if provisional { values.append("Includes provisional avoidance") }
+            if display.clocks, let forecast {
+                if let days = forecast.days {
+                    values.append("\(days) estimated successful \(days == 1 ? "day" : "days") to level \(forecast.nextLevel)")
+                    if forecast.nextLevel == 7 && item.kind == .avoidItem { values.append("Completion requires confirmation") }
+                } else {
+                    values.append("Completion awaiting confirmation")
+                }
             }
         }
-        if previous { values.append("\(item.previousTrophies) previous completions") }
+        if let earnedTrophies {
+            let counts = TrophyTier.allCases.compactMap { tier -> String? in
+                let count = earnedTrophies[tier]
+                return count > 0 ? "\(count) \(tier.rawValue)" : nil
+            }
+            values.append("\(item.previousTrophies) previous completions: \(counts.joined(separator: ", "))")
+        }
         return values.joined(separator: ", ")
     }
 
@@ -98,7 +112,7 @@ struct BarView: View {
                 if opensDetails { onDetails?() } else { onToggle() }
             } label: {
                 HStack(spacing: textSize.isAccessibilitySize ? 4 : 6) {
-                    if display.labels || provisional || previous { helperColumn }
+                    if display.labels || provisional { helperColumn }
                     if projection.completed {
                         Image(systemName: "trophy.fill")
                             .font(.body.weight(.semibold))
@@ -109,18 +123,12 @@ struct BarView: View {
                     } else {
                         Color.clear.frame(width: 34, height: 34)
                     }
-                    Text(item.title)
-                        .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
-                        .textCase(.uppercase)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    titleGroup
                     statusColumn
                 }
                 .padding(.leading, textSize.isAccessibilitySize ? 8 : 12)
                 .padding(.trailing, onDetails == nil ? 12 : 0)
-                .padding(.vertical, 12)
+                .padding(.vertical, earnedTrophies == nil ? 12 : 5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
@@ -145,6 +153,22 @@ struct BarView: View {
         .background(fill)
     }
 
+    private var titleGroup: some View {
+        VStack(spacing: 3) {
+            Text(item.title)
+                .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
+                .textCase(.uppercase)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            if let earnedTrophies {
+                TrophyRow(collection: earnedTrophies)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private var helperColumn: some View {
         VStack(alignment: .leading, spacing: 2) {
             if display.labels {
@@ -157,14 +181,9 @@ struct BarView: View {
                     .overlay(alignment: .leading) { Text(FieldLevelLabel.text(for: projection)) }
                     .font(.system(.caption2, design: .rounded).monospacedDigit())
             }
-            if provisional || previous {
-                HStack(spacing: 4) {
-                    if provisional { Image(systemName: "circle.dotted") }
-                    if previous, let tier = TrophyDisplay(completedCycles: item.previousTrophies).highest {
-                        TrophyEmblem(tier: tier)
-                    }
-                }
-                .font(.caption2.weight(.semibold))
+            if provisional {
+                Image(systemName: "circle.dotted")
+                    .font(.caption2.weight(.semibold))
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -356,7 +375,42 @@ private struct GlassOptics: View, Animatable {
     }
 }
 
-/// The same cup anchors all tiers. A ring and then a crown of rays add detail.
+private struct TrophyRow: View {
+    let collection: TrophyDisplay
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(limit: 5)
+            row(limit: 4)
+            row(limit: 3)
+            row(limit: 2)
+            row(limit: 1)
+            overflow(collection.emblemCount)
+        }
+    }
+
+    private func row(limit: Int) -> some View {
+        let tiers = collection.visibleTiers(limit: limit)
+        return HStack(spacing: 4) {
+            ForEach(tiers.indices, id: \.self) { index in
+                TrophyEmblem(tier: tiers[index])
+            }
+            if collection.emblemCount > tiers.count {
+                overflow(collection.emblemCount - tiers.count)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func overflow(_ count: Int) -> some View {
+        Text("+\(count.formatted())")
+            .font(.caption2.monospacedDigit().weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+}
+
+/// A ring distinguishes silver. Gold adds a sparkle to the ring and cup.
 struct TrophyEmblem: View {
     let tier: TrophyTier
 
