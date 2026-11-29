@@ -25,6 +25,16 @@ final class HistoryInteractionTests: XCTestCase {
         XCTAssertTrue(today.exists)
         XCTAssertTrue(pending.exists)
         attach("Flat AVOID shared calendar", app)
+        let yesterdayAvoid = editable("Late caffeine", daysAgo: 1, app: app)
+        XCTAssertTrue(yesterdayAvoid.isHittable)
+        XCTAssertTrue((yesterdayAvoid.value as? String)?.contains("Successful") == true)
+        yesterdayAvoid.tap()
+        XCTAssertTrue(app.buttons["Set to provisional"].waitForExistence(timeout: 5))
+        app.buttons["Set to provisional"].tap()
+        let yesterdayStaged = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS %@", "Pending change"), object: yesterdayAvoid
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [yesterdayStaged], timeout: 5), .completed)
         let avoidCell = editable("Late caffeine", daysAgo: 2, app: app)
         XCTAssertTrue(avoidCell.isHittable)
         avoidCell.tap()
@@ -75,10 +85,12 @@ final class HistoryInteractionTests: XCTestCase {
         let right = editable("Practice 1", daysAgo: 1, app: app)
         XCTAssertTrue(left.isHittable)
         XCTAssertTrue(right.isHittable)
-        XCTAssertEqual(left.frame.maxX, right.frame.minX, accuracy: 1)
-        for (tile, edge) in [(left, 0.98), (right, 0.02)] {
+        let gap = right.frame.minX - left.frame.maxX
+        XCTAssertEqual(gap, 3, accuracy: 1)
+        for (tile, edge, direction) in [(left, 1.0, 1.0), (right, 0.0, -1.0)] {
             let date = String(tile.label.split(separator: ",", maxSplits: 1)[1].dropFirst())
-            tile.coordinate(withNormalizedOffset: CGVector(dx: edge, dy: 0.5)).press(forDuration: 1.5)
+            tile.coordinate(withNormalizedOffset: CGVector(dx: edge, dy: 0.5))
+                .withOffset(CGVector(dx: direction * gap / 4, dy: 0)).press(forDuration: 1.5)
             let dialog = app.sheets.firstMatch
             XCTAssertTrue(dialog.waitForExistence(timeout: 5))
             XCTAssertTrue(dialog.staticTexts.matching(NSPredicate(

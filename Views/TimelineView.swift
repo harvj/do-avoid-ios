@@ -1,5 +1,9 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+#if DOAVOID_LAB
+import OSLog
+#endif
 
 struct TimelineView: View {
     @ObservedObject var store: DoAvoidStore
@@ -21,6 +25,8 @@ struct TimelineView: View {
     @State private var pinchPosition = CGPoint.zero
     @State private var pinchFocus = CGPoint.zero
     @State private var viewportSize = CGSize.zero
+    @State private var touchedDate: HistoryDate?
+    @State private var pressedDate: HistoryDate?
     @ScaledMetric(relativeTo: .caption) private var scaledCellWidth = 48.0
     @ScaledMetric(relativeTo: .caption) private var scaledNameWidth = 106.0
 
@@ -183,28 +189,30 @@ struct TimelineView: View {
                             let key = HistoryDate(item: item.id, day: date)
                             let x = CGFloat(column) * cellWidth
                             let y = CGFloat(index) * rowHeight
-                            let aligned = x >= offset.x - 0.5 && y >= offset.y - 0.5
-                            let inViewport = aligned && x + nameWidth - offset.x < viewport.width
+                            let inViewport = x + cellWidth > offset.x && y + rowHeight > offset.y
+                                && x + nameWidth - offset.x < viewport.width
                                 && y + headerHeight - offset.y < viewport.height
                             TimelineCell(item: item, day: date, cell: rows[item.id]?[date] ?? .outside,
-                                         appearance: appearance, today: calendar.today, gap: tileGap, pending: drafts[key] != nil,
-                                         canInteract: inViewport) {
-                                if !zooming { editing = key }
+                                         appearance: appearance, today: calendar.today, gap: tileGap,
+                                         pending: drafts[key] != nil, pressed: pressedDate == key) {
+                                open(key)
                             }
                             .id(key)
                             .frame(width: cellWidth, height: rowHeight)
                             .offset(x: nameWidth + x, y: headerHeight + y)
                             .accessibilityHidden(!inViewport)
-                            .allowsHitTesting(inViewport)
                         }
                     }
                 }
                 .frame(width: width, height: height, alignment: .topLeading)
+                .contentShape(Rectangle())
                 .background {
                     HistoryScrollPosition(request: scrollRequest, contentSize: CGSize(width: width, height: height), changed: { position in
                         if offset != position { offset = position }
                         if !zooming { savedPosition = position }
-                    }, pinch: handlePinch)
+                    }, pinch: handlePinch, touch: { phase, point, content in
+                        routeTouch(phase, point: point, content: content, viewport: viewport)
+                    })
                 }
             }
             .onAppear {
@@ -221,6 +229,50 @@ struct TimelineView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    private func routeTouch(_ phase: HistoryTouchPhase, point: CGPoint, content: CGPoint, viewport: CGSize) {
+        let initial = touchedDate
+        if phase != .down {
+            touchedDate = nil
+            pressedDate = nil
+        }
+        guard phase != .cancel, !zooming,
+              point.x >= nameWidth, point.y >= headerHeight,
+              point.x < viewport.width, point.y < viewport.height else {
+            if phase == .up { historyGestureLog("Release outside calendar tiles or during pinch") }
+            return
+        }
+        let column = Int(floor((content.x - nameWidth) / cellWidth))
+        let row = Int(floor((content.y - headerHeight) / rowHeight))
+        guard (0..<calendar.count).contains(column), items.indices.contains(row) else {
+            if phase == .up { historyGestureLog("Release did not hit an item/date") }
+            return
+        }
+        let item = items[row]
+        let day = calendar.day(at: column)
+        let key = HistoryDate(item: item.id, day: day)
+        if phase == .up {
+            guard initial == key else {
+                historyGestureLog("Release no longer matches the tile at touch-down")
+                return
+            }
+            open(key)
+        } else {
+            touchedDate = key
+            if appearance == .glass && item.canEditHistory(on: day, today: store.today) { pressedDate = key }
+        }
+    }
+
+    private func open(_ key: HistoryDate) {
+        guard !zooming, let item = items.first(where: { $0.id == key.item }) else {
+            historyGestureLog("Cell activation suppressed")
+            return
+        }
+        let relativeDay = key.day.distance(to: store.today)
+        let editable = item.canEditHistory(on: key.day, today: store.today)
+        historyGestureLog("Cell action: \(item.kind.rawValue), days ago \(relativeDay), editable \(editable)")
+        editing = key
     }
 
     private func pinnedLabels(selection: [DoAvoidItem], calendar: HistoryCalendar,
@@ -346,6 +398,8 @@ struct TimelineView: View {
     private func handlePinch(_ state: UIGestureRecognizer.State, scale: CGFloat, focus: CGPoint, position: CGPoint) {
         switch state {
         case .began:
+            historyGestureLog("Pinch recognized")
+            pressedDate = nil
             zooming = true
             pinchStart = zoom
             pinchPosition = position
@@ -353,6 +407,7 @@ struct TimelineView: View {
         case .changed:
             setZoom(pinchStart * scale, from: pinchStart, position: pinchPosition, initialFocus: pinchFocus, focus: focus)
         case .ended, .cancelled, .failed:
+            historyGestureLog("Pinch finished at scale \(zoom)")
             zooming = false
         default: break
         }
@@ -370,7 +425,11 @@ struct TimelineView: View {
 
     private func stage(_ date: HistoryDate, as outcome: DailyOutcome) {
         guard let item = store.items.first(where: { $0.id == date.item }),
-              let draft = HistoryDraft(item: item, day: date.day, today: store.today, outcome: outcome) else { return }
+              let draft = HistoryDraft(item: item, day: date.day, today: store.today, outcome: outcome) else {
+            historyGestureLog("Model rejected draft or outcome was unchanged")
+            return
+        }
+        historyGestureLog("Model accepted pending correction")
         updateDraft(draft, at: date)
     }
 
@@ -393,20 +452,42 @@ private struct HistoryScrollPosition: UIViewRepresentable {
     let contentSize: CGSize
     let changed: (CGPoint) -> Void
     let pinch: (UIGestureRecognizer.State, CGFloat, CGPoint, CGPoint) -> Void
+    let touch: (HistoryTouchPhase, CGPoint, CGPoint) -> Void
 
     func makeUIView(context: Context) -> Anchor { Anchor() }
 
     func updateUIView(_ view: Anchor, context: Context) {
         view.changed = changed
         view.pinch = pinch
+        view.touch = touch
         view.move(request, expecting: contentSize)
         view.report()
     }
 
-    final class Anchor: UIView {
+    final class Anchor: UIView, UIGestureRecognizerDelegate {
         var changed: ((CGPoint) -> Void)?
         var pinch: ((UIGestureRecognizer.State, CGFloat, CGPoint, CGPoint) -> Void)?
-        private lazy var recognizer = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        var touch: ((HistoryTouchPhase, CGPoint, CGPoint) -> Void)?
+        private lazy var recognizer: UIPinchGestureRecognizer = {
+            let gesture = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+            gesture.delegate = self
+            return gesture
+        }()
+        private lazy var touchObserver: HistoryTouchObserver = {
+            let observer = HistoryTouchObserver()
+            observer.cancelsTouchesInView = false
+            observer.delaysTouchesBegan = false
+            observer.delaysTouchesEnded = false
+            observer.onTouch = { [weak self] phase, location in
+                guard let self, let scroll = self.scroll else { return }
+                let content = self.convert(location, from: scroll)
+                let offset = scroll.contentOffset
+                let inset = scroll.adjustedContentInset
+                self.touch?(phase, CGPoint(x: content.x - max(0, offset.x + inset.left),
+                                           y: content.y - max(0, offset.y + inset.top)), content)
+            }
+            return observer
+        }()
         private var lastRequest: UUID?
         private var pending: (request: ScrollRequest, size: CGSize)?
         private weak var scroll: UIScrollView?
@@ -424,6 +505,7 @@ private struct HistoryScrollPosition: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             scroll?.removeGestureRecognizer(recognizer)
+            scroll?.removeGestureRecognizer(touchObserver)
             observation = nil
             sizeObservation = nil
             lastReported = nil
@@ -433,8 +515,9 @@ private struct HistoryScrollPosition: UIViewRepresentable {
             while let view = ancestor {
                 if let scroll = view as? UIScrollView {
                     self.scroll = scroll
-                    scroll.panGestureRecognizer.maximumNumberOfTouches = 1
                     scroll.addGestureRecognizer(recognizer)
+                    scroll.addGestureRecognizer(touchObserver)
+                    historyGestureLog("Calendar touch and pinch recognizers attached")
                     sizeObservation = scroll.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
                         DispatchQueue.main.async { self?.applyPendingMove() }
                     }
@@ -447,8 +530,14 @@ private struct HistoryScrollPosition: UIViewRepresentable {
             }
         }
 
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other === scroll?.panGestureRecognizer
+        }
+
         @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
             guard let scroll else { return }
+            if gesture.state == .began { touchObserver.cancelTap() }
             let point = gesture.location(in: scroll)
             let origin = scroll.contentOffset
             let inset = scroll.adjustedContentInset
@@ -490,6 +579,71 @@ private struct HistoryScrollPosition: UIViewRepresentable {
     }
 }
 
+private enum HistoryTouchPhase { case down, up, cancel }
+
+@MainActor
+private func historyGestureLog(_ message: @autoclosure () -> String) {
+    #if DOAVOID_LAB
+    let detail = message()
+    Logger(subsystem: "com.jimharvey.DoAvoid.dev", category: "HistoryInteraction")
+        .notice("\(detail, privacy: .public)")
+    #endif
+}
+
+/// Observes the whole calendar. A second finger cancels the tap even when it lands on a different tile.
+private final class HistoryTouchObserver: UIGestureRecognizer {
+    var onTouch: ((HistoryTouchPhase, CGPoint) -> Void)?
+    private weak var first: UITouch?
+    private var start: CGPoint?
+
+    override func canPrevent(_ prevented: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventing: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard first == nil, touches.count == 1, let touch = touches.first else {
+            historyGestureLog("Second touch delivered to calendar")
+            cancelTap()
+            return
+        }
+        historyGestureLog("Single touch delivered to calendar")
+        first = touch
+        let location = touch.location(in: view)
+        start = touch.location(in: nil)
+        onTouch?(.down, location)
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let first, let start, touches.contains(first) else { return }
+        let position = first.location(in: nil)
+        if hypot(position.x - start.x, position.y - start.y) > 10 { cancelTap() }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let first, touches.contains(first), start != nil else { return }
+        onTouch?(.up, first.location(in: view))
+        start = nil
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { cancelTap() }
+
+    override func reset() {
+        first = nil
+        start = nil
+        super.reset()
+    }
+
+    func cancelTap() {
+        if let first, start != nil {
+            historyGestureLog("Calendar tap canceled by gesture")
+            onTouch?(.cancel, first.location(in: view))
+        }
+        start = nil
+        state = state == .began ? .cancelled : .failed
+    }
+}
+
 private struct TimelineCell: View {
     let item: DoAvoidItem
     let day: CivilDay
@@ -498,11 +652,10 @@ private struct TimelineCell: View {
     let today: CivilDay
     let gap: CGFloat
     let pending: Bool
-    let canInteract: Bool
+    let pressed: Bool
     let edit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pressed = false
 
     private var accessibilityText: String {
         [cell.mark.label, cell.level.map { "Level \($0)" },
@@ -513,21 +666,11 @@ private struct TimelineCell: View {
     }
 
     var body: some View {
-        Group {
-            if canInteract {
-                Button(action: edit) {
-                    printedCell
-                        .contentShape(Rectangle())
-                        .background {
-                            if appearance == .glass && cell.editable { GlassPressFeedback { pressed = $0 } }
-                        }
-                }
-                .buttonStyle(HistoryTileButtonStyle())
-                .accessibilityHint(cell.editable ? "Edit this day" : "Inspect this read-only day")
-            } else {
-                printedCell.accessibilityElement(children: .ignore)
-            }
-        }
+        printedCell
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { edit() }
+            .accessibilityHint(cell.editable ? "Edit this day" : "Inspect this read-only day")
         .accessibilityLabel("\(item.title), \(day.formatted())")
         .accessibilityValue(accessibilityText)
         .accessibilityIdentifier(cell.editable ? "history.editable" : "history.cell")
@@ -577,10 +720,6 @@ private struct TimelineCell: View {
         }
         .padding(gap / 2)
     }
-}
-
-private struct HistoryTileButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 private struct HistoryFailureSymbol: View {
