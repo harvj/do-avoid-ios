@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A3100000000000000000A317 /* ScheduleExperiment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A317 /* ScheduleExperiment.swift */; };
 		A3100000000000000000A304 /* ItemDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A304 /* ItemDetailsView.swift */; };
 		A3100000000000000000A303 /* ProgressionSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A303 /* ProgressionSkin.swift */; };
 		A3100000000000000000A302 /* Progression.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A302 /* Progression.swift */; };
@@ -44,6 +45,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A3000000000000000000A317 /* ScheduleExperiment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleExperiment.swift; sourceTree = "<group>"; };
 		A3000000000000000000A304 /* ItemDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailsView.swift; sourceTree = "<group>"; };
 		A3000000000000000000A303 /* ProgressionSkin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressionSkin.swift; sourceTree = "<group>"; };
 		A3000000000000000000A302 /* Progression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Progression.swift; sourceTree = "<group>"; };
@@ -118,6 +120,7 @@
 			isa = PBXGroup;
 			children = (
 				A3000000000000000000A302 /* Progression.swift */,
+				A3000000000000000000A317 /* ScheduleExperiment.swift */,
 				A3000000000000000000A307 /* HistoryCalendar.swift */,
 				3850F4B32F2EE1BE000472EB /* Day+Normalization.swift */,
 				3850F4AD2F2EDB47000472EB /* DoAvoidItem.swift */,
@@ -335,6 +338,7 @@
 				A3100000000000000000A302 /* Progression.swift in Sources */,
 				A3100000000000000000A307 /* HistoryCalendar.swift in Sources */,
 				A3100000000000000000A301 /* ProgressionLab.swift in Sources */,
+				A3100000000000000000A317 /* ScheduleExperiment.swift in Sources */,
 				A3100000000000000000A306 /* ProgressionTimelapse.swift in Sources */,
 				3850F4C62F325074000472EB /* BarView.swift in Sources */,
 				3850F4B02F2EDBC0000472EB /* DoAvoidStore.swift in Sources */,

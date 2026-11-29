@@ -3,6 +3,7 @@
 #endif
 #if DOAVOID_LAB
 import SwiftUI
+import Charts
 
 struct ProgressionLab: View {
     @Environment(\.dismiss) private var dismiss
@@ -12,9 +13,11 @@ struct ProgressionLab: View {
     @State private var offset = 0.0
     @State private var sample = LabScenario.ideal.item(target: .thirty, kind: .doItem)
     @State private var showsTable = false
+    @State private var showsScheduleExperiment = false
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
+        _showsScheduleExperiment = State(initialValue: arguments.contains("--lab-schedule"))
         if arguments.contains("--lab-setback") {
             let afterSetback = LabScenario.five.successDays(target: .thirty) + LabScenario.five.missDays(target: .thirty)
             var fixture = LabScenario.five.item(target: .thirty, kind: .doItem)
@@ -43,34 +46,44 @@ struct ProgressionLab: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    controls
-                    let item = projectedItem
-                    let state = item.projection(on: day)
-                    if item.isRetired {
-                        Label(item.lifecycle.trophy == nil ? "Archived attempt" : "Archived trophy",
-                              systemImage: item.lifecycle.trophy == nil ? "archivebox" : "trophy.fill")
-                            .padding(.vertical)
-                    } else {
-                        BarView(item: item, projection: state, day: day, display: FieldDisplay()) {
-                            if sample.lifecycle.trophy == nil { sample.toggleMarked(on: day) }
-                        }
-                        .frame(minHeight: 132)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        HStack {
-                            Text("Level \(state.level) · \(state.position.progress, format: .number.precision(.fractionLength(2))) / \(state.target.rawValue)")
-                            Spacer()
-                            if state.position.canRecover && !state.completed {
-                                Text(state.position.recovering ? "Accelerating" : "Recovery available")
-                            }
-                        }
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    Picker("Engine", selection: $showsScheduleExperiment) {
+                        Text("Daily engine").tag(false)
+                        Text("Scheduled experiment").tag(true)
                     }
-                    actions
-                    if showsTable {
-                        Text("Swipe the table for recovery, clock and activity.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        timeline
+                    .pickerStyle(.segmented)
+
+                    if showsScheduleExperiment {
+                        ScheduleExperimentLab()
+                    } else {
+                        controls
+                        let item = projectedItem
+                        let state = item.projection(on: day)
+                        if item.isRetired {
+                            Label(item.lifecycle.trophy == nil ? "Archived attempt" : "Archived trophy",
+                                  systemImage: item.lifecycle.trophy == nil ? "archivebox" : "trophy.fill")
+                                .padding(.vertical)
+                        } else {
+                            BarView(item: item, projection: state, day: day, display: FieldDisplay()) {
+                                if sample.lifecycle.trophy == nil { sample.toggleMarked(on: day) }
+                            }
+                            .frame(minHeight: 132)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            HStack {
+                                Text("Level \(state.level) · \(state.position.progress, format: .number.precision(.fractionLength(2))) / \(state.target.rawValue)")
+                                Spacer()
+                                if state.position.canRecover && !state.completed {
+                                    Text(state.position.recovering ? "Accelerating" : "Recovery available")
+                                }
+                            }
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        }
+                        actions
+                        if showsTable {
+                            Text("Swipe the table for recovery, clock and activity.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            timeline
+                        }
                     }
                 }
                 .padding()
@@ -191,6 +204,116 @@ struct ProgressionLab: View {
     private func reset() {
         sample = scenario.item(target: target, kind: kind)
         offset = 0
+    }
+}
+private struct ScheduleExperimentLab: View {
+    @State private var schedule: ScheduleExperiment.Schedule = .weekly
+    @State private var pattern: ScheduleExperiment.Pattern = .recovery
+
+    var body: some View {
+        let rows = ScheduleExperiment.run(schedule: schedule, pattern: pattern)
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Simulation", selection: $pattern) {
+                ForEach(ScheduleExperiment.Pattern.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Calendar", selection: $schedule) {
+                ForEach(ScheduleExperiment.Schedule.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .accessibilityIdentifier("lab.schedule")
+
+            Text("Progress toward establishment")
+                .font(.headline)
+            HStack(alignment: .top, spacing: 9) {
+                ForEach(ScheduleExperiment.comparison) { schedule in
+                    plot(schedule)
+                }
+            }
+            Text("Solid: confirmed. Dashed: includes older unconfirmed avoidance.")
+                .font(.caption).foregroundStyle(.secondary)
+
+            if let last = rows.last {
+                Text("\(schedule.rawValue) · L\(last.level) · \(last.phase.rawValue)")
+                    .font(.headline)
+                if last.phase == .expired {
+                    Text("This fixed budget ended below L7. Even one failure can prevent establishment.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
+                GridRow {
+                    Text("Date")
+                    Text("Opp.")
+                    Text("Outcome")
+                    Text("Level")
+                    Text("Run")
+                }
+                .fontWeight(.semibold)
+                Divider()
+                ForEach(rows) { row in
+                    GridRow {
+                        Text(row.date.formatted(includeYear: false))
+                        Text(row.opportunity.map(String.init) ?? "—")
+                        Text(row.event.rawValue)
+                            .foregroundStyle(row.event == .noOpportunity ? .secondary : .primary)
+                        Text("L\(row.level)")
+                        Text(runLabel(row))
+                    }
+                }
+            }
+            .font(.caption.monospacedDigit())
+        }
+        .accessibilityIdentifier("lab.schedule.experiment")
+    }
+
+    private func runLabel(_ row: ScheduleExperiment.Row) -> String {
+        if row.event == .noOpportunity || row.event == .todayProvisional { return "—" }
+        if row.phase != .active { return row.phase.rawValue }
+        if row.failureRun > 0 { return "F\(row.failureRun)" }
+        if row.recoveryRun > 0 { return "R\(row.recoveryRun)" }
+        return "—"
+    }
+
+    private func plot(_ schedule: ScheduleExperiment.Schedule) -> some View {
+        let rows = ScheduleExperiment.run(schedule: schedule, pattern: pattern)
+        let points = rows.filter { $0.opportunity != nil }
+        let showsConditional = points.contains { $0.confirmed != $0.conditional }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(schedule.rawValue).font(.caption.weight(.semibold))
+            Chart {
+                if showsConditional {
+                    LineMark(x: .value("Opportunity", 0), y: .value("Conditional", 0.0),
+                             series: .value("Series", "Conditional"))
+                        .foregroundStyle(.secondary)
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+                LineMark(x: .value("Opportunity", 0), y: .value("Confirmed", 0.0),
+                         series: .value("Series", "Confirmed"))
+                    .foregroundStyle(Color.accentColor)
+                ForEach(points) { row in
+                    let index = row.opportunity ?? 0
+                    if showsConditional {
+                        LineMark(x: .value("Opportunity", index), y: .value("Conditional", row.conditional),
+                                 series: .value("Series", "Conditional"))
+                            .foregroundStyle(.secondary)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    }
+                    LineMark(x: .value("Opportunity", index), y: .value("Confirmed", row.confirmed),
+                             series: .value("Series", "Confirmed"))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .chartXScale(domain: 0...schedule.goal)
+            .chartYScale(domain: 0...Double(schedule.goal))
+            .chartXAxis(.hidden)
+            .chartYAxis(.hidden)
+            .frame(height: 82)
+            .padding(4)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel("\(schedule.rawValue) progress in opportunity units")
+            Text("0–\(schedule.goal) opp.").font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 #endif
