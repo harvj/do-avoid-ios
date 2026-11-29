@@ -14,6 +14,7 @@ enum DailyOutcome: String {
     case successful
     case unsuccessful
     case provisional
+    case unconfirmed
     case pending
 }
 
@@ -36,7 +37,7 @@ struct ProgressionPosition: Equatable {
         switch outcome {
         case .pending:
             return
-        case .successful, .provisional:
+        case .successful, .provisional, .unconfirmed:
             successes += 1
             setbacks = 0
             if canRecover {
@@ -115,15 +116,16 @@ struct LifecycleReplay {
         if entry?.isMarked == true { return kind == .doItem ? .successful : .unsuccessful }
         if day == today { return kind == .avoidItem ? .provisional : .pending }
         if kind == .doItem { return .unsuccessful }
-        return entry?.avoidConfirmed == true ? .successful : .provisional
+        return entry?.avoidConfirmed == true ? .successful : .unconfirmed
     }
 
     mutating func advance(day: CivilDay, entry: DayEntry?) {
         let outcome = Self.outcome(kind: kind, entry: entry, day: day, today: today)
-        // Today's unmarked Avoid posts provisional credit when the day ends.
-        if day == today && outcome == .provisional { return }
+        // Today grants no avoidance credit until the day ends. Older unconfirmed evidence
+        // still contributes conditionally under the existing progression rules.
+        if outcome == .provisional { return }
         position.apply(outcome, target: lifecycle.target)
-        if outcome == .provisional {
+        if outcome == .unconfirmed {
             provisionalDays += 1
         } else {
             confirmed.apply(outcome, target: lifecycle.target)

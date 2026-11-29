@@ -76,7 +76,7 @@ struct ItemDetailsView: View {
                             Label("Review avoidance dates", systemImage: "circle.dotted")
                         }
                         if projection.provisionalDays > 0 {
-                            Text("\(projection.provisionalDays) provisional \(projection.provisionalDays == 1 ? "day" : "days") in this attempt. Confirm earlier dates to finish this cycle.")
+                            Text("\(projection.provisionalDays) unconfirmed \(projection.provisionalDays == 1 ? "day" : "days") in this attempt. Confirm earlier dates to finish this cycle.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -120,7 +120,6 @@ struct ItemDetailsView: View {
                                 dismiss()
                             }
                         }
-                        Button("Cancel") { showsArchiveConfirmation = false }
                     }
                 }
             }
@@ -153,7 +152,7 @@ struct ItemDetailsView: View {
                     .toolbar {
                         ToolbarItem(placement: .principal) { ItemContextTitle(title: "Practice again", kind: item.kind) }
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { showsReactivation = false }.tint(theme.ink)
+                            Button("Cancel") { showsReactivation = false }.tint(.primary)
                         }
                     }
                 }
@@ -184,7 +183,7 @@ struct FieldReadingGuide: View {
         (text: "DO marks a completion. AVOID marks a violation.", icon: "hand.tap"),
         (text: "The bar color shows the current level. Gold is Level 7.", icon: "square.stack"),
         (text: "The clock estimates successful days to the next level. Its ring shows progress within this level.", icon: "circle"),
-        (text: "A dotted circle marks provisional avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
+        (text: "A dotted circle marks today’s provisional avoidance or earlier unconfirmed avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
         (text: "Setbacks can lower the level. Success speeds up recovery until the previous best is reached.", icon: "arrow.up.right"),
         (text: "Gold means a behavior is established. Tap it to move on or keep practicing.", icon: "checkmark.circle"),
         (text: "Archived items stay in history and leave the active Field.", icon: "archivebox"),
@@ -284,7 +283,7 @@ struct ItemHistoryView: View {
         let current = day == store.today
         let title = day.formatted()
         let editable = attempt == nil && item.canEditHistory(on: day, today: store.today)
-        let state = HistoryDraft.recordedOutcome(kind: item.kind, entry: entry)
+        let state = HistoryDraft.recordedOutcome(kind: item.kind, entry: entry, day: day, today: store.today)
         let row = VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title)
@@ -310,7 +309,7 @@ struct ItemHistoryView: View {
 
     private func dayEditor(_ day: CivilDay, item: DoAvoidItem, entry: DayEntry?) -> some View {
         let current = day == store.today
-        let state = HistoryDraft.recordedOutcome(kind: item.kind, entry: entry)
+        let state = HistoryDraft.recordedOutcome(kind: item.kind, entry: entry, day: day, today: store.today)
         return ItemContextPanel(kind: item.kind, title: item.title, subtitle: day.formatted(),
                                 message: label(state, kind: item.kind, current: current),
                                 onDismiss: { selectedDay = nil }) {
@@ -320,9 +319,8 @@ struct ItemHistoryView: View {
             } else {
                 if !current { outcomeButton("Confirm avoidance", outcome: .successful, day: day) }
                 outcomeButton("Record violation", outcome: .unsuccessful, day: day)
-                outcomeButton(current ? "Clear violation" : "Set to provisional", outcome: .provisional, day: day)
+                if current && state == .unsuccessful { outcomeButton("Clear violation", outcome: .provisional, day: day) }
             }
-            Button("Cancel") { selectedDay = nil }
         }
     }
 
@@ -335,7 +333,8 @@ struct ItemHistoryView: View {
         switch outcome {
         case .successful: return "Confirmed"
         case .unsuccessful: return "Violation"
-        default: return "Provisional"
+        case .provisional: return "Provisional"
+        default: return "Unconfirmed"
         }
     }
 
@@ -387,7 +386,7 @@ struct AvoidReconciliationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { ItemContextTitle(title: "Review avoidance", kind: item.kind) }
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(theme.ink) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(.primary) }
             }
         }
     }

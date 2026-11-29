@@ -172,7 +172,7 @@ final class DoAvoidStore: ObservableObject {
             for offset in 0...first.distance(to: last) {
                 let day = first.advanced(by: offset)
                 if entries[day]?.isMarked != true && entries[day]?.avoidConfirmed != true {
-                    $0.applyCorrection(.successful, on: day, timestamp: timestamp)
+                    $0.applyCorrection(.successful, on: day, today: today, timestamp: timestamp)
                 }
             }
             $0.awardIfEligible(on: today)

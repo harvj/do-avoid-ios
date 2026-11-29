@@ -14,13 +14,14 @@ struct HistoryCalendar {
 }
 
 enum HistoryMark: Equatable {
-    case success, failure, provisional, missing, beforeCreation, outside, uncertain, awaitingAcknowledgment
+    case success, failure, provisional, unconfirmed, missing, beforeCreation, outside, uncertain, awaitingAcknowledgment
 
     var label: String {
         switch self {
         case .success: return "Successful"
         case .failure: return "Unsuccessful"
         case .provisional: return "Provisional avoidance"
+        case .unconfirmed: return "Unconfirmed avoidance"
         case .missing: return "Unrecorded"
         case .beforeCreation: return "Before creation"
         case .outside: return "Inactive"
@@ -33,7 +34,7 @@ enum HistoryMark: Equatable {
         switch self {
         case .success: return "checkmark"
         case .failure: return "xmark"
-        case .provisional: return "circle.dotted"
+        case .provisional, .unconfirmed: return "circle.dotted"
         case .uncertain: return "questionmark"
         case .beforeCreation: return nil
         case .outside: return "minus"
@@ -42,14 +43,14 @@ enum HistoryMark: Equatable {
         }
     }
 
-    static func recorded(kind: DoAvoidKind, entry: DayEntry?) -> Self {
+    static func recorded(kind: DoAvoidKind, entry: DayEntry?, day: CivilDay, today: CivilDay) -> Self {
         switch (kind, entry) {
         case (.doItem, .some(let entry)):
             return entry.isMarked ? .success : entry.outcomeUnrecorded == true ? .missing : .failure
         case (.doItem, nil): return .missing
         case (.avoidItem, .some(let entry)) where entry.isMarked: return .failure
-        case (.avoidItem, .some(let entry)) where entry.avoidConfirmed == true: return .success
-        default: return .provisional
+        case (.avoidItem, .some(let entry)) where day != today && entry.avoidConfirmed == true: return .success
+        default: return day == today ? .provisional : .unconfirmed
         }
     }
 }
@@ -86,24 +87,26 @@ struct HistoryDraft: Equatable {
     let original: DayEntry?
     let outcome: DailyOutcome
 
-    static func recordedOutcome(kind: DoAvoidKind, entry: DayEntry?) -> DailyOutcome {
-        switch HistoryMark.recorded(kind: kind, entry: entry) {
+    static func recordedOutcome(kind: DoAvoidKind, entry: DayEntry?, day: CivilDay, today: CivilDay) -> DailyOutcome {
+        switch HistoryMark.recorded(kind: kind, entry: entry, day: day, today: today) {
         case .success: return .successful
         case .failure: return .unsuccessful
         case .provisional: return .provisional
+        case .unconfirmed: return .unconfirmed
         default: return .pending
         }
     }
 
     static func choices(kind: DoAvoidKind, day: CivilDay, today: CivilDay) -> [DailyOutcome] {
+        guard day <= today else { return [] }
         if kind == .doItem { return [.successful, .unsuccessful, .pending] }
-        return day == today ? [.unsuccessful, .provisional] : [.successful, .unsuccessful, .provisional]
+        return day == today ? [.unsuccessful, .provisional] : [.successful, .unsuccessful]
     }
 
     init?(item: DoAvoidItem, day: CivilDay, today: CivilDay, outcome: DailyOutcome) {
         guard item.canEditHistory(on: day, today: today),
               Self.choices(kind: item.kind, day: day, today: today).contains(outcome),
-              Self.recordedOutcome(kind: item.kind, entry: item.entries[day]) != outcome else { return nil }
+              Self.recordedOutcome(kind: item.kind, entry: item.entries[day], day: day, today: today) != outcome else { return nil }
         date = HistoryDate(item: item.id, day: day)
         cycleStart = item.lifecycle.start
         original = item.entries[day]
@@ -114,8 +117,7 @@ struct HistoryDraft: Equatable {
         guard item.id == date.item, item.lifecycle.start == cycleStart,
               item.canEditHistory(on: date.day, today: today), item.entries[date.day] == original,
               Self.choices(kind: item.kind, day: date.day, today: today).contains(outcome) else { return false }
-        item.applyCorrection(outcome, on: date.day, timestamp: timestamp)
-        return true
+        return item.applyCorrection(outcome, on: date.day, today: today, timestamp: timestamp)
     }
 }
 
@@ -187,7 +189,7 @@ struct HistoryRow {
             if period.unknownEnd {
                 unknownPeriods.append(start...end)
                 for (day, entry) in period.entries where start <= day && day <= end {
-                    cells[day] = HistoryCell(level: nil, mark: .recorded(kind: item.kind, entry: entry))
+                    cells[day] = HistoryCell(level: nil, mark: .recorded(kind: item.kind, entry: entry, day: day, today: today))
                 }
                 cells[start] = cells[start] ?? HistoryCell(level: nil, mark: .uncertain)
                 continue
@@ -202,7 +204,7 @@ struct HistoryRow {
                 let projection = replay.projection(completed: completed)
                 let afterAward = period.lifecycle.trophy.map { day > $0.earnedOn } ?? false
                 let mark: HistoryMark = afterAward && entry == nil
-                    ? .awaitingAcknowledgment : .recorded(kind: item.kind, entry: entry)
+                    ? .awaitingAcknowledgment : .recorded(kind: item.kind, entry: entry, day: day, today: today)
                 cells[day] = HistoryCell(level: projection.level, mark: mark,
                                          provisionalLevel: !completed && replay.position.progress != replay.confirmed.progress,
                                          editable: editable && period.attempt == nil)

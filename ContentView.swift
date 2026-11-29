@@ -150,10 +150,10 @@ struct ContentView: View {
             if phase == .active { store.foreground() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-            store.refreshToday()
+            if scenePhase == .active { store.foreground() } else { store.refreshToday() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
-            store.refreshToday()
+            if scenePhase == .active { store.foreground() } else { store.refreshToday() }
         }
     }
 

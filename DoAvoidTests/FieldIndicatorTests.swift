@@ -55,7 +55,7 @@ final class FieldIndicatorTests: XCTestCase {
         avoiding.toggleMarked(on: today)
         XCTAssertEqual(indicator(avoiding), .violatedAvoid)
         XCTAssertEqual(indicator(avoiding, on: today.advanced(by: 1)), .provisionalAvoid)
-        avoiding.recordOutcome(.pending, on: today, attempt: nil)
+        XCTAssertTrue(avoiding.applyCorrection(.provisional, on: today, today: today, timestamp: nil))
         XCTAssertEqual(indicator(avoiding), .provisionalAvoid)
         XCTAssertEqual(indicator(avoiding, completed: true), .complete)
         XCTAssertFalse(indicator(avoiding, completed: true).showsSymbol)

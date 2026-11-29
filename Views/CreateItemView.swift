@@ -130,6 +130,7 @@ struct ItemContextPanel<Actions: View>: View {
     let title: String
     let subtitle: String?
     let message: String
+    var dismissTitle = "Cancel"
     let onDismiss: () -> Void
     @ViewBuilder let actions: () -> Actions
 
@@ -184,6 +185,10 @@ struct ItemContextPanel<Actions: View>: View {
                 .background(theme.surface, in: RoundedRectangle(cornerRadius: 8))
             actions()
                 .buttonStyle(ItemContextActionStyle(theme: theme))
+            Button(dismissTitle, action: onDismiss)
+                .buttonStyle(ItemContextDismissStyle())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.top, 4)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -203,6 +208,21 @@ private struct ItemContextActionStyle: ButtonStyle {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.surface, in: RoundedRectangle(cornerRadius: 8))
             .opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
+
+private struct ItemContextDismissStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 14)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.secondary.opacity(0.55), lineWidth: 1)
+            }
     }
 }
 

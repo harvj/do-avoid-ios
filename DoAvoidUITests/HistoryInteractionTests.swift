@@ -29,8 +29,11 @@ final class HistoryInteractionTests: XCTestCase {
         XCTAssertTrue(yesterdayAvoid.isHittable)
         XCTAssertTrue((yesterdayAvoid.value as? String)?.contains("Successful") == true)
         yesterdayAvoid.tap()
-        XCTAssertTrue(app.buttons["Set to provisional"].waitForExistence(timeout: 5))
-        app.buttons["Set to provisional"].tap()
+        XCTAssertTrue(app.buttons["Record violation"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Clear violation"].exists)
+        XCTAssertFalse(app.buttons["Set to provisional"].exists)
+        attach("Yesterday confirmed AVOID editor", app)
+        app.buttons["Record violation"].tap()
         let yesterdayStaged = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value CONTAINS %@", "Pending change"), object: yesterdayAvoid
         )
@@ -38,6 +41,10 @@ final class HistoryInteractionTests: XCTestCase {
         let avoidCell = editable("Late caffeine", daysAgo: 2, app: app)
         XCTAssertTrue(avoidCell.isHittable)
         avoidCell.tap()
+        XCTAssertTrue(app.buttons["Confirm avoidance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Record violation"].exists)
+        XCTAssertFalse(app.buttons["Clear violation"].exists)
+        attach("Past unconfirmed AVOID editor", app)
         app.buttons["Record violation"].tap()
 
         XCUIDevice.shared.orientation = .portrait
@@ -49,7 +56,7 @@ final class HistoryInteractionTests: XCTestCase {
         app.buttons["history.cancel"].tap()
         XCTAssertFalse(pending.exists)
         attach("Canceled corrections", app)
-        XCTAssertTrue((avoidCell.value as? String)?.contains("Provisional") == true)
+        XCTAssertTrue((avoidCell.value as? String)?.contains("Unconfirmed") == true)
 
         picker.buttons["DOs"].tap()
         XCTAssertTrue((doCell.value as? String)?.contains("Level 1") == true)
@@ -216,6 +223,24 @@ final class HistoryInteractionTests: XCTestCase {
         app.buttons["history.save"].tap()
         XCTAssertFalse(pending.exists)
         attach("Saved corrections", app)
+        picker.buttons["AVOIDs"].tap()
+        // Finish scrolling to Today so XCTest taps the center of a fully visible tile.
+        calendar.swipeLeft()
+        XCTAssertTrue(avoid.isHittable)
+        avoid.tap()
+        XCTAssertTrue(app.buttons["Clear violation"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Confirm avoidance"].exists)
+        attach("Today recorded violation editor", app)
+        app.buttons["Cancel"].tap()
+        XCTAssertFalse(pending.exists)
+        avoid.tap()
+        app.buttons["Clear violation"].tap()
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        app.buttons["history.save"].tap()
+        let cleared = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS %@", "Provisional avoidance"), object: avoid
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed)
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(app.buttons["field.filter.All"].waitForExistence(timeout: 5))
         attach("Portrait after save", app)

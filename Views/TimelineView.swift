@@ -87,12 +87,12 @@ struct TimelineView: View {
 
     private func editor(for date: HistoryDate, item: DoAvoidItem) -> some View {
         let editable = item.canEditHistory(on: date.day, today: store.today)
-        let stored = HistoryDraft.recordedOutcome(kind: item.kind, entry: item.entries[date.day])
+        let stored = HistoryDraft.recordedOutcome(kind: item.kind, entry: item.entries[date.day], day: date.day, today: store.today)
         let choices = HistoryDraft.choices(kind: item.kind, day: date.day, today: store.today)
             .filter { $0 != stored && $0 != drafts[date]?.outcome }
 
         return ItemContextPanel(kind: item.kind, title: item.title, subtitle: date.day.formatted(),
-                                message: inspection(for: date), onDismiss: { editing = nil }) {
+                                message: inspection(for: date), dismissTitle: editable ? "Cancel" : "Done", onDismiss: { editing = nil }) {
             if editable {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
@@ -102,8 +102,6 @@ struct TimelineView: View {
                         editorActions(choices, for: date, kind: item.kind)
                     }
                 }
-            } else {
-                Button("Done") { editing = nil }
             }
         }
     }
@@ -122,7 +120,6 @@ struct TimelineView: View {
                 editing = nil
             }
         }
-        Button("Cancel") { editing = nil }
     }
 
     private var legend: some View {
@@ -139,7 +136,7 @@ struct TimelineView: View {
                 Circle().fill(.secondary).frame(width: 3, height: 3).frame(width: 12)
                 Text("Corner dot: unrecorded DO counted as missed")
             }
-            Label("Provisional AVOID", systemImage: "circle.dotted")
+            Label("Provisional today or unconfirmed AVOID history", systemImage: "circle.dotted")
             Label("Inactive", systemImage: "minus")
             Label("History unknown", systemImage: "questionmark")
             Label("Completed, awaiting acknowledgment", systemImage: "hourglass")
@@ -399,7 +396,7 @@ struct TimelineView: View {
         case (.doItem, _): return "Set to unrecorded"
         case (.avoidItem, .successful): return "Confirm avoidance"
         case (.avoidItem, .unsuccessful): return "Record violation"
-        case (.avoidItem, _): return "Set to provisional"
+        case (.avoidItem, _): return "Clear violation"
         }
     }
 

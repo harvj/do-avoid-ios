@@ -32,9 +32,9 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertNil(store.items[0].entries[first])
         XCTAssertNil(store.items[0].entries[first.advanced(by: 1)])
         XCTAssertEqual(store.items[0].projection(on: store.today).provisionalDays, 2)
-        XCTAssertTrue(store.record(.provisional, for: id, on: yesterday))
+        XCTAssertFalse(store.record(.provisional, for: id, on: yesterday))
         store.foreground()
-        XCTAssertEqual(store.items[0].entries[yesterday]?.avoidConfirmed, false)
+        XCTAssertEqual(store.items[0].entries[yesterday]?.avoidConfirmed, true)
         XCTAssertTrue(store.record(.unsuccessful, for: id, on: yesterday))
         store.foreground()
         XCTAssertTrue(store.items[0].entries[yesterday]!.isMarked)
@@ -42,6 +42,60 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertTrue(store.items[0].entries[yesterday]!.isMarked)
         XCTAssertEqual(store.items[0].entries[first]?.avoidConfirmed, true)
         XCTAssertFalse(store.confirmAvoidance(for: id, from: first, through: store.today))
+    }
+
+    @MainActor
+    func testClearingTodayFinalizesWithoutOverwritingOldEvidence() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        var now = Date(timeIntervalSince1970: 1_735_689_600)
+        let store = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
+        XCTAssertTrue(store.createItem(title: "Avoid", kind: .avoidItem))
+        let original = store.items[0]
+        let first = store.today
+        XCTAssertTrue(store.record(.unsuccessful, for: original.id, on: first))
+        let marked = store.items[0]
+        let stale = try XCTUnwrap(HistoryDraft(item: marked, day: first, today: first, outcome: .provisional))
+        XCTAssertTrue(store.saveHistoryDrafts([stale.date: stale]))
+        XCTAssertNil(store.items[0].entries[first]?.avoidConfirmed)
+        XCTAssertEqual(store.items[0].outcome(on: first, asOf: first), .provisional)
+        XCTAssertFalse(store.record(.successful, for: original.id, on: first))
+        now = first.advanced(by: 1).utcDate
+        XCTAssertFalse(store.saveHistoryDrafts([stale.date: stale]))
+        var replay = marked
+        XCTAssertFalse(stale.apply(to: &replay, today: store.today))
+        XCTAssertFalse(replay.applyCorrection(.provisional, on: first, today: store.today, timestamp: nil))
+        store.foreground()
+        XCTAssertEqual(store.items[0].outcome(on: first, asOf: store.today), .successful)
+        XCTAssertEqual(store.items[0].corrections.last?.after?.avoidConfirmed, nil)
+        XCTAssertTrue(store.record(.unsuccessful, for: original.id, on: first))
+        XCTAssertTrue(store.record(.successful, for: original.id, on: first))
+        XCTAssertEqual(try persistence.load().items[0].entries[first]?.avoidConfirmed, true)
+    }
+
+    @MainActor
+    func testBackupRestoresLegacyUnconfirmedEvidenceWithoutReclassifyingItAsToday() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let start = CivilDay(containing: Date(timeIntervalSince1970: 1_735_689_600), in: CivilDay.utc)
+        let legacy = DayEntry(day: start, avoidConfirmed: false)
+        let item = DoAvoidItem(id: UUID(), title: "Avoid", kind: .avoidItem, createdAt: start.utcDate,
+                              createdDay: start, entries: [start: legacy], isRetired: false)
+        let first = try persistence.save([item], replacing: nil)
+        _ = try persistence.save([item], replacing: first)
+        try Data("damaged".utf8).write(to: directory.appendingPathComponent("doavoid.json"))
+        let today = start.advanced(by: 1)
+        let restored = try persistence.load(asOf: today)
+        XCTAssertTrue(restored.didRecoverBackup)
+        XCTAssertEqual(restored.items[0].entries[start], legacy)
+        XCTAssertEqual(restored.items[0].outcome(on: start, asOf: today), .unconfirmed)
+        XCTAssertEqual(HistoryRow(item: restored.items[0], today: today)[start].mark, .unconfirmed)
+        let store = DoAvoidStore(persistence: persistence, now: { today.utcDate }, timeZone: { CivilDay.utc })
+        store.foreground()
+        XCTAssertEqual(store.items[0].entries[start], legacy)
+        XCTAssertFalse(store.record(.provisional, for: item.id, on: start))
     }
 
     @MainActor

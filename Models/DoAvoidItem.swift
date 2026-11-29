@@ -193,6 +193,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     }
 
     mutating func recordOutcome(_ outcome: DailyOutcome, on day: CivilDay, attempt: Int?) {
+        guard outcome == .successful || outcome == .unsuccessful else { return }
         if let attempt {
             let index = pastLifecycles[attempt].entries.firstIndex { $0.day == day }
             var entry = index.map { pastLifecycles[attempt].entries[$0] } ?? DayEntry(day: day)
@@ -210,7 +211,10 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         }
     }
 
-    mutating func applyCorrection(_ outcome: DailyOutcome, on day: CivilDay, timestamp: Date?) {
+    @discardableResult
+    mutating func applyCorrection(_ outcome: DailyOutcome, on day: CivilDay, today: CivilDay, timestamp: Date?) -> Bool {
+        guard canEditHistory(on: day, today: today),
+              HistoryDraft.choices(kind: kind, day: day, today: today).contains(outcome) else { return false }
         let before = entries[day]
         if kind == .doItem && outcome == .pending {
             if var entry = before, entry.note != nil || entry.count != nil {
@@ -220,6 +224,11 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
             } else {
                 entries[day] = nil
             }
+        } else if outcome == .provisional {
+            var entry = before ?? DayEntry(day: day)
+            entry.isMarked = false
+            entry.avoidConfirmed = nil
+            entries[day] = entry
         } else {
             recordOutcome(outcome, on: day, attempt: nil)
         }
@@ -227,6 +236,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
             corrections.append(HistoryCorrection(cycleStart: lifecycle.start, day: day, timestamp: timestamp,
                                                  before: before, after: entries[day]))
         }
+        return true
     }
 
     private func apply(_ outcome: DailyOutcome, to entry: inout DayEntry) {
@@ -235,7 +245,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
             entry.isMarked = outcome == .successful
         } else {
             entry.isMarked = outcome == .unsuccessful
-            entry.avoidConfirmed = entry.isMarked || outcome == .pending ? nil : outcome == .successful
+            entry.avoidConfirmed = entry.isMarked ? nil : true
         }
     }
 
