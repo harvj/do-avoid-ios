@@ -105,6 +105,8 @@ final class DoAvoidStore: ObservableObject {
     @discardableResult
     func updateEntry(for itemID: UUID, on day: CivilDay, isMarked: Bool, note: String?, count: Int?) -> Bool {
         refreshToday()
+        guard let item = items.first(where: { $0.id == itemID }),
+              item.canEditHistory(on: day, today: today) else { return false }
         return updateItem(itemID) {
             $0.updateEntry(on: day, isMarked: isMarked, note: note, count: count)
             $0.awardIfEligible(on: today)
@@ -127,9 +129,7 @@ final class DoAvoidStore: ObservableObject {
             if archived {
                 $0.archive(on: today)
             } else {
-                $0.isRetired = false
-                $0.lifecycle.closedOn = nil
-                $0.migrateToThirtyDayCycle(asOf: today)
+                $0.reactivate(on: today, target: .thirty)
             }
         }
     }
@@ -155,30 +155,24 @@ final class DoAvoidStore: ObservableObject {
     @discardableResult
     func record(_ outcome: DailyOutcome, for itemID: UUID, on day: CivilDay, attempt: Int? = nil) -> Bool {
         refreshToday()
-        guard let item = items.first(where: { $0.id == itemID }),
-              let bounds = dates(for: item, attempt: attempt), bounds.contains(day),
-              outcome != .pending,
-              item.kind == .avoidItem || outcome != .provisional,
-              item.kind == .doItem || outcome != .successful || day < today else { return false }
-        return updateItem(itemID) {
-            $0.recordOutcome(outcome == .provisional && day == today ? .pending : outcome, on: day, attempt: attempt)
-            $0.awardIfEligible(on: today)
-        }
+        guard attempt == nil, let item = items.first(where: { $0.id == itemID }),
+              let draft = HistoryDraft(item: item, day: day, today: today, outcome: outcome) else { return false }
+        return saveHistoryDrafts([draft.date: draft])
     }
 
     @discardableResult
     func confirmAvoidance(for itemID: UUID, from first: CivilDay, through last: CivilDay, attempt: Int? = nil) -> Bool {
         refreshToday()
         guard let item = items.first(where: { $0.id == itemID && $0.kind == .avoidItem }),
-              let bounds = dates(for: item, attempt: attempt), first <= last, bounds.contains(first),
-              bounds.contains(last), last < today else { return false }
-        let entries = attempt.map { Dictionary(uniqueKeysWithValues: item.pastLifecycles[$0].entries.map { ($0.day, $0) }) }
-            ?? item.entries
+              attempt == nil, first <= last, last < today,
+              item.canEditHistory(on: first, today: today), item.canEditHistory(on: last, today: today) else { return false }
+        let entries = item.entries
+        let timestamp = now()
         return updateItem(itemID) {
             for offset in 0...first.distance(to: last) {
                 let day = first.advanced(by: offset)
                 if entries[day]?.isMarked != true && entries[day]?.avoidConfirmed != true {
-                    $0.recordOutcome(.successful, on: day, attempt: attempt)
+                    $0.applyCorrection(.successful, on: day, timestamp: timestamp)
                 }
             }
             $0.awardIfEligible(on: today)
@@ -199,10 +193,12 @@ final class DoAvoidStore: ObservableObject {
 
     func saveHistoryDrafts(_ drafts: [HistoryDate: HistoryDraft]) -> Bool {
         refreshToday()
+        let timestamp = now()
         var next = items
         for (id, edits) in Dictionary(grouping: drafts.values, by: { $0.date.item }) {
             guard let index = next.firstIndex(where: { $0.id == id }) else { return false }
-            for edit in edits where !edit.apply(to: &next[index], today: today) { return false }
+            for edit in edits.sorted(by: { $0.date.day < $1.date.day })
+                where !edit.apply(to: &next[index], today: today, timestamp: timestamp) { return false }
             next[index].awardIfEligible(on: today)
         }
         return next == items || commit(next)

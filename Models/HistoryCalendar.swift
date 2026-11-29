@@ -44,7 +44,8 @@ enum HistoryMark: Equatable {
 
     static func recorded(kind: DoAvoidKind, entry: DayEntry?) -> Self {
         switch (kind, entry) {
-        case (.doItem, .some(let entry)): return entry.isMarked ? .success : .failure
+        case (.doItem, .some(let entry)):
+            return entry.isMarked ? .success : entry.outcomeUnrecorded == true ? .missing : .failure
         case (.doItem, nil): return .missing
         case (.avoidItem, .some(let entry)) where entry.isMarked: return .failure
         case (.avoidItem, .some(let entry)) where entry.avoidConfirmed == true: return .success
@@ -71,25 +72,49 @@ struct HistoryDate: Hashable {
     let day: CivilDay
 }
 
+struct HistoryCorrection: Codable, Equatable {
+    let cycleStart: CivilDay
+    let day: CivilDay
+    let timestamp: Date
+    let before: DayEntry?
+    let after: DayEntry?
+}
+
 struct HistoryDraft: Equatable {
     let date: HistoryDate
     let cycleStart: CivilDay
+    let original: DayEntry?
     let outcome: DailyOutcome
 
+    static func recordedOutcome(kind: DoAvoidKind, entry: DayEntry?) -> DailyOutcome {
+        switch HistoryMark.recorded(kind: kind, entry: entry) {
+        case .success: return .successful
+        case .failure: return .unsuccessful
+        case .provisional: return .provisional
+        default: return .pending
+        }
+    }
+
+    static func choices(kind: DoAvoidKind, day: CivilDay, today: CivilDay) -> [DailyOutcome] {
+        if kind == .doItem { return [.successful, .unsuccessful, .pending] }
+        return day == today ? [.unsuccessful, .provisional] : [.successful, .unsuccessful, .provisional]
+    }
+
     init?(item: DoAvoidItem, day: CivilDay, today: CivilDay, outcome: DailyOutcome) {
-        guard (outcome == .successful || outcome == .unsuccessful),
-              let period = item.historyPeriod(on: day, today: today),
-              period.canReconcile(day, kind: item.kind, today: today) else { return nil }
+        guard item.canEditHistory(on: day, today: today),
+              Self.choices(kind: item.kind, day: day, today: today).contains(outcome),
+              Self.recordedOutcome(kind: item.kind, entry: item.entries[day]) != outcome else { return nil }
         date = HistoryDate(item: item.id, day: day)
-        cycleStart = period.lifecycle.start
+        cycleStart = item.lifecycle.start
+        original = item.entries[day]
         self.outcome = outcome
     }
 
-    func apply(to item: inout DoAvoidItem, today: CivilDay) -> Bool {
-        guard item.id == date.item, let period = item.historyPeriod(on: date.day, today: today),
-              period.lifecycle.start == cycleStart,
-              period.canReconcile(date.day, kind: item.kind, today: today) else { return false }
-        item.recordOutcome(outcome, on: date.day, attempt: period.attempt)
+    func apply(to item: inout DoAvoidItem, today: CivilDay, timestamp: Date? = nil) -> Bool {
+        guard item.id == date.item, item.lifecycle.start == cycleStart,
+              item.canEditHistory(on: date.day, today: today), item.entries[date.day] == original,
+              Self.choices(kind: item.kind, day: date.day, today: today).contains(outcome) else { return false }
+        item.applyCorrection(outcome, on: date.day, timestamp: timestamp)
         return true
     }
 }
@@ -104,19 +129,30 @@ struct HistoryPeriod {
         lifecycle.start <= day && day <= min(today, lifecycle.closedOn ?? today)
     }
 
-    func canReconcile(_ day: CivilDay, kind: DoAvoidKind, today: CivilDay) -> Bool {
-        guard !unknownEnd, day < today, day <= (lifecycle.trophy?.earnedOn ?? today) else { return false }
-        let mark = HistoryMark.recorded(kind: kind, entry: entries[day])
-        return mark == .missing || mark == .provisional
-    }
 }
 
 extension DoAvoidItem {
+    func canEditHistory(on day: CivilDay, today: CivilDay) -> Bool {
+        !isRetired && lifecycle.closedOn == nil && lifecycle.trophy == nil
+            && lifecycle.start <= day && day <= today
+    }
+
+    func historyCycleStatus(on day: CivilDay, today: CivilDay) -> String {
+        if day < createdDay { return "Before creation" }
+        guard let period = historyPeriod(on: day, today: today) else { return "Inactive period" }
+        if period.unknownEnd { return "Cycle dates are unknown" }
+        if period.lifecycle.closedOn != nil {
+            return period.lifecycle.trophy == nil ? "Closed cycle" : "Completed cycle"
+        }
+        if period.lifecycle.trophy != nil { return "Completion awaiting acknowledgment" }
+        return "Open cycle"
+    }
+
     var historyPeriods: [HistoryPeriod] {
         pastLifecycles.enumerated().map { index, past in
             HistoryPeriod(lifecycle: past.lifecycle,
                           entries: Dictionary(uniqueKeysWithValues: past.entries.map { ($0.day, $0) }),
-                          attempt: index, unknownEnd: past.lifecycle.closedOn == nil)
+                          attempt: index, unknownEnd: past.lifecycle.closedOn == nil || past.lifecycle.endUncertain == true)
         } + [HistoryPeriod(lifecycle: lifecycle, entries: entries, attempt: nil,
                            unknownEnd: isRetired && lifecycle.closedOn == nil)]
     }
@@ -136,6 +172,7 @@ struct HistoryRow {
     init(item original: DoAvoidItem, today: CivilDay, drafts: [HistoryDraft] = []) {
         createdDay = original.createdDay
         var item = original
+        let editable = !original.isRetired && original.lifecycle.closedOn == nil && original.lifecycle.trophy == nil
         var staged: Set<CivilDay> = []
         for draft in drafts where draft.apply(to: &item, today: today) { staged.insert(draft.date.day) }
         if !staged.isEmpty { item.awardIfEligible(on: today) }
@@ -168,7 +205,7 @@ struct HistoryRow {
                     ? .awaitingAcknowledgment : .recorded(kind: item.kind, entry: entry)
                 cells[day] = HistoryCell(level: projection.level, mark: mark,
                                          provisionalLevel: !completed && replay.position.progress != replay.confirmed.progress,
-                                         editable: staged.contains(day) || period.canReconcile(day, kind: item.kind, today: today))
+                                         editable: editable && period.attempt == nil)
             }
         }
         self.cells = cells

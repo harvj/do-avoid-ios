@@ -35,8 +35,8 @@ final class HistoryCalendarTests: XCTestCase {
             let date = origin.advanced(by: offset)
             XCTAssertEqual(row[date].level, item.projection(on: today, through: date).level)
         }
-        XCTAssertNil(HistoryDraft(item: item, day: origin, today: today, outcome: .unsuccessful))
-        XCTAssertNil(HistoryDraft(item: item, day: today, today: today, outcome: .successful))
+        XCTAssertNotNil(HistoryDraft(item: item, day: origin, today: today, outcome: .unsuccessful))
+        XCTAssertNotNil(HistoryDraft(item: item, day: today, today: today, outcome: .successful))
         let draft = try XCTUnwrap(HistoryDraft(item: item, day: day, today: today, outcome: .successful))
         let preview = HistoryRow(item: item, today: today, drafts: [draft])
         XCTAssertEqual(preview[day].mark, .success)
@@ -66,7 +66,7 @@ final class HistoryCalendarTests: XCTestCase {
         XCTAssertEqual(row[returnDate].level, 1)
         XCTAssertEqual(row[today].mark, .provisional)
         XCTAssertTrue(row[today].provisionalLevel)
-        XCTAssertFalse(row[today].editable)
+        XCTAssertTrue(row[today].editable)
         XCTAssertFalse(row[closed].editable)
         let draft = try XCTUnwrap(HistoryDraft(item: item, day: returnDate, today: today, outcome: .unsuccessful))
         XCTAssertEqual(HistoryRow(item: item, today: today, drafts: [draft])[returnDate].mark, .failure)
@@ -172,6 +172,46 @@ final class HistoryCalendarTests: XCTestCase {
         XCTAssertTrue(store.saveHistoryDrafts([one.date: one]))
         XCTAssertEqual(try persistence.load().items.first?.entries[day]?.isMarked, true)
         XCTAssertFalse(store.saveHistoryDrafts([one.date: one]))
+    }
+
+    @MainActor
+    func testCorrectionsPersistEvidenceAndSurviveBackupRestore() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let today = origin.advanced(by: 5)
+        var doing = make(.doItem, on: origin)
+        doing.updateEntry(on: origin, isMarked: true, note: "Keep this", count: 4)
+        var avoiding = make(.avoidItem, on: origin)
+        avoiding.recordOutcome(.successful, on: origin, attempt: nil)
+        avoiding.recordOutcome(.unsuccessful, on: today, attempt: nil)
+        _ = try persistence.save([doing, avoiding], replacing: nil)
+        let store = DoAvoidStore(persistence: persistence, now: { today.utcDate }, timeZone: { CivilDay.utc })
+        XCTAssertNil(HistoryDraft(item: avoiding, day: today, today: today, outcome: .successful))
+        let edits = try [
+            XCTUnwrap(HistoryDraft(item: doing, day: origin, today: today, outcome: .pending)),
+            XCTUnwrap(HistoryDraft(item: doing, day: today, today: today, outcome: .successful)),
+            XCTUnwrap(HistoryDraft(item: avoiding, day: origin, today: today, outcome: .unsuccessful)),
+            XCTUnwrap(HistoryDraft(item: avoiding, day: today, today: today, outcome: .provisional))
+        ]
+        let batch = Dictionary(uniqueKeysWithValues: edits.map { ($0.date, $0) })
+        XCTAssertTrue(store.saveHistoryDrafts(batch))
+        XCTAssertFalse(store.saveHistoryDrafts(batch))
+        let corrected = store.items
+        XCTAssertEqual(corrected.map { $0.corrections.count }, [2, 2])
+        XCTAssertEqual(corrected[0].corrections.first?.before, doing.entries[origin])
+        XCTAssertEqual(corrected[0].corrections.first?.after?.note, "Keep this")
+        XCTAssertEqual(corrected[0].corrections.first?.timestamp, today.utcDate)
+        XCTAssertEqual(corrected[0].entries[origin]?.id, doing.entries[origin]?.id)
+        XCTAssertEqual(corrected[0].status(on: today), .completed)
+        XCTAssertEqual(corrected[1].status(on: today), .successful)
+        XCTAssertEqual(HistoryRow(item: corrected[0], today: today)[origin].mark, .missing)
+        XCTAssertEqual(try persistence.load().items, corrected)
+        XCTAssertTrue(store.renameItem(doing.id, to: "Changed title"))
+        try Data("damaged".utf8).write(to: directory.appendingPathComponent("doavoid.json"))
+        let restored = try persistence.load()
+        XCTAssertTrue(restored.didRecoverBackup)
+        XCTAssertEqual(restored.items, corrected)
     }
 
     func testMultiYearReplayOfTwentyFiveRows() {

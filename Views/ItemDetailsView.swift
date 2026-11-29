@@ -61,7 +61,8 @@ struct ItemDetailsView: View {
                 Section("Activity") {
                     Button("View and edit daily history") { showsHistory = true }
                     if item.kind == .avoidItem,
-                       let bounds = store.dates(for: item, attempt: nil), bounds.lowerBound < store.today {
+                       let bounds = store.dates(for: item, attempt: nil), bounds.lowerBound < store.today,
+                       item.canEditHistory(on: bounds.lowerBound, today: store.today) {
                         Button {
                             showsReconciliation = true
                         } label: {
@@ -212,7 +213,8 @@ struct ItemHistoryView: View {
                 if let trophy = metadata.trophy {
                     Label("Trophy earned \(trophy.earnedOn.formatted())", systemImage: "trophy.fill")
                 }
-                if item.kind == .avoidItem && bounds.lowerBound < store.today {
+                if item.kind == .avoidItem && attempt == nil && bounds.lowerBound < store.today &&
+                    item.canEditHistory(on: bounds.lowerBound, today: store.today) {
                     Button("Review avoidance dates") { showsReconciliation = true }
                 }
                 Section {
@@ -244,6 +246,7 @@ struct ItemHistoryView: View {
     private func dayRow(_ day: CivilDay, item: DoAvoidItem, entry: DayEntry?) -> some View {
         let current = day == store.today
         let title = day.formatted()
+        let editable = attempt == nil && item.canEditHistory(on: day, today: store.today)
         let state: DailyOutcome = entry?.isMarked == true
             ? (item.kind == .doItem ? .successful : .unsuccessful)
             : item.kind == .doItem ? .pending : entry?.avoidConfirmed == true ? .successful : .provisional
@@ -262,13 +265,14 @@ struct ItemHistoryView: View {
                     Text(title)
                     Spacer()
                     Text(label(state, kind: item.kind, current: current)).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    if editable { Image(systemName: "chevron.up.chevron.down").font(.caption2) }
                 }
                 if let note = entry?.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                 if let count = entry?.count { Text("Count: \(count)").font(.footnote).foregroundStyle(.secondary) }
             }
             .foregroundStyle(.primary)
         }
+        .disabled(!editable)
     }
 
     private func label(_ outcome: DailyOutcome, kind: DoAvoidKind, current: Bool) -> String {

@@ -12,8 +12,10 @@ final class HistoryInteractionTests: XCTestCase {
         XCTAssertTrue(doCell.isHittable)
         XCTAssertTrue((doCell.value as? String)?.contains("Level 1") == true)
         doCell.tap()
+        XCTAssertTrue(app.buttons["Mark completed"].waitForExistence(timeout: 5))
+        attach("Unrecorded DO editor", app)
         app.buttons["Mark completed"].tap()
-        let pending = app.staticTexts["history.pending"]
+        let pending = app.buttons["history.pending"]
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
         XCTAssertTrue((doCell.value as? String)?.contains("Level 2") == true)
         attach("Unsaved replay", app)
@@ -36,6 +38,7 @@ final class HistoryInteractionTests: XCTestCase {
         XCTAssertTrue((avoidCell.value as? String)?.contains("Pending change") == true)
         app.buttons["history.cancel"].tap()
         XCTAssertFalse(pending.exists)
+        attach("Canceled corrections", app)
         XCTAssertTrue((avoidCell.value as? String)?.contains("Provisional") == true)
 
         picker.buttons["DOs"].tap()
@@ -44,8 +47,8 @@ final class HistoryInteractionTests: XCTestCase {
         app.buttons["Mark completed"].tap()
         app.buttons["history.save"].tap()
         XCTAssertFalse(pending.exists)
-        XCTAssertFalse(doCell.exists)
-        let result = cell("Daily reading", daysAgo: 1, app: app)
+        XCTAssertTrue(doCell.exists)
+        let result = doCell
         XCTAssertTrue((result.value as? String)?.contains("Successful, Level 2") == true)
         attach("Saved recalculation", app)
     }
@@ -63,7 +66,7 @@ final class HistoryInteractionTests: XCTestCase {
         target.press(forDuration: 3)
         XCTAssertTrue(app.buttons["Mark completed"].waitForExistence(timeout: 5))
         app.buttons["Mark completed"].tap()
-        XCTAssertTrue(app.staticTexts["history.pending"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["history.pending"].waitForExistence(timeout: 5))
         attach("Glass pending change", app)
         app.buttons["history.cancel"].tap()
 
@@ -82,18 +85,26 @@ final class HistoryInteractionTests: XCTestCase {
                 format: "label CONTAINS %@", date
             )).firstMatch.exists)
             dialog.buttons["Mark completed"].tap()
-            XCTAssertTrue((tile.value as? String)?.contains("Pending change") == true)
+            let staged = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Pending change"),
+                                                   object: tile)
+            XCTAssertEqual(XCTWaiter.wait(for: [staged], timeout: 5), .completed)
             app.buttons["history.cancel"].tap()
         }
         attach("Adjacent tiles released", app)
 
-        let recorded = cell("Daily reading", daysAgo: 3, app: app)
-        XCTAssertFalse(recorded.elementType == .button)
+        let recorded = editable("Daily reading", daysAgo: 3, app: app)
+        XCTAssertTrue(recorded.isHittable)
         XCTAssertTrue((recorded.value as? String)?.contains("Successful") == true)
+        let closed = cell("Lunch walk", daysAgo: 10, app: app)
+        closed.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Mark unsuccessful"].exists)
+        attach("Closed cycle inspection", app)
+        app.buttons["Done"].tap()
         calendar.swipeRight()
         calendar.swipeRight()
         XCTAssertFalse(target.isHittable)
-        XCTAssertFalse(app.staticTexts["history.pending"].exists)
+        XCTAssertFalse(app.buttons["history.pending"].exists)
         XCTAssertFalse(app.buttons["Mark completed"].exists)
         attach("Glass older dates", app)
 
@@ -107,8 +118,81 @@ final class HistoryInteractionTests: XCTestCase {
         calendar.swipeUp()
         XCTAssertTrue(!top.exists || top.frame.minY < initialY)
         attach("Glass vertical scroll", app)
-        XCTAssertFalse(app.staticTexts["history.pending"].exists)
+        XCTAssertFalse(app.buttons["history.pending"].exists)
         XCTAssertFalse(app.buttons["Mark completed"].exists)
+    }
+
+    @MainActor
+    func testTodayAndRecordedDaysWithPinchZoom() throws {
+        let app = try launch(appearance: "Glass", many: true)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let calendar = app.scrollViews["history.calendar"]
+        let today = editable("Daily reading", daysAgo: 0, app: app)
+        XCTAssertTrue(today.isHittable)
+        let width = today.frame.width
+        attach("Default zoom", app)
+        today.tap()
+        XCTAssertTrue(app.buttons["Mark completed"].waitForExistence(timeout: 5))
+        attach("Today DO editor", app)
+        app.buttons["Mark completed"].tap()
+
+        let pinchAnchor = editable("Evening sketch", daysAgo: 8, app: app)
+        let anchorX = pinchAnchor.frame.midX
+        calendar.pinch(withScale: 2, velocity: 1)
+        let zoomIn = app.buttons["Zoom in"]
+        XCTAssertTrue(pinchAnchor.isHittable)
+        XCTAssertGreaterThan(pinchAnchor.frame.width, width * 1.15)
+        XCTAssertEqual(pinchAnchor.frame.midX, anchorX, accuracy: 85)
+        for _ in 0..<2 where zoomIn.isEnabled { calendar.pinch(withScale: 2, velocity: 1) }
+        XCTAssertFalse(zoomIn.isEnabled)
+        XCTAssertFalse(app.buttons["Mark completed"].exists)
+        attach("Maximum zoom with draft", app)
+
+        let picker = app.segmentedControls["history.type"]
+        picker.buttons["AVOIDs"].tap()
+        let avoid = editable("Late caffeine", daysAgo: 0, app: app)
+        // The date rail is shared and a right-edge tap remains available after navigating back to Today.
+        if !avoid.isHittable { calendar.swipeLeft() }
+        avoid.tap()
+        XCTAssertTrue(app.buttons["Record violation"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Confirm avoidance"].exists)
+        attach("Today AVOID editor", app)
+        app.buttons["Record violation"].tap()
+        let pending = app.buttons["history.pending"]
+        XCTAssertEqual(pending.label, "2 pending")
+        attach("Two pending corrections", app)
+        pending.tap()
+        XCTAssertTrue(app.navigationBars["Pending corrections"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "No known level")).firstMatch.exists)
+        attach("Review pending corrections", app)
+        app.buttons["Done"].tap()
+
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        XCTAssertFalse(zoomIn.isEnabled)
+        let zoomOut = app.buttons["Zoom out"]
+        for _ in 0..<3 where zoomOut.isEnabled { calendar.pinch(withScale: 0.35, velocity: -1) }
+        XCTAssertFalse(zoomOut.isEnabled)
+        XCTAssertFalse(app.buttons["Record violation"].exists)
+        attach("Minimum zoom with draft", app)
+        picker.buttons["DOs"].tap()
+        calendar.swipeRight()
+        calendar.swipeLeft()
+        let recorded = editable("Daily reading", daysAgo: 2, app: app)
+        XCTAssertTrue(recorded.isHittable)
+        recorded.tap()
+        XCTAssertTrue(app.buttons["Mark unsuccessful"].waitForExistence(timeout: 5))
+        attach("Recorded DO editor", app)
+        app.buttons["Mark unsuccessful"].tap()
+        XCTAssertEqual(pending.label, "3 pending")
+        attach("Preview after correction", app)
+        app.buttons["history.save"].tap()
+        XCTAssertFalse(pending.exists)
+        attach("Saved corrections", app)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["field.filter.All"].waitForExistence(timeout: 5))
+        attach("Portrait after save", app)
     }
 
     @MainActor

@@ -64,7 +64,7 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertNil(award.acknowledgedOn)
         XCTAssertFalse(store.items[0].isRetired)
         XCTAssertFalse(store.setArchived(true, for: item.id))
-        XCTAssertTrue(store.record(.unsuccessful, for: item.id, on: start))
+        XCTAssertFalse(store.record(.unsuccessful, for: item.id, on: start))
         XCTAssertEqual(store.items[0].lifecycle.trophy, award)
         XCTAssertTrue(store.acknowledgeCompletion(for: item.id, continuing: false))
         XCTAssertFalse(store.acknowledgeCompletion(for: item.id, continuing: false))
@@ -77,7 +77,7 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertEqual(store.items[0].projection(on: store.today).position.progress, 0)
         XCTAssertEqual(store.items[0].previousTrophies, 1)
         XCTAssertTrue(store.items[0].entries.isEmpty)
-        XCTAssertTrue(store.record(.successful, for: item.id, on: start, attempt: 0))
+        XCTAssertFalse(store.record(.unsuccessful, for: item.id, on: start, attempt: 0))
         XCTAssertEqual(store.items[0].pastLifecycles.first?.entries.first?.avoidConfirmed, true)
         XCTAssertEqual(store.items[0].previousTrophies, 1)
         XCTAssertEqual(try persistence.load().items, store.items)
@@ -139,9 +139,13 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertTrue(store.setArchived(true, for: item.id))
         XCTAssertNil(store.items[0].lifecycle.trophy)
         XCTAssertTrue(store.setArchived(false, for: item.id))
-        now = start.advanced(by: 29).utcDate
-        XCTAssertTrue(store.toggleToday(for: item.id))
-        XCTAssertEqual(store.items[0].lifecycle.trophy?.earnedOn, start.advanced(by: 29))
+        let fresh = start.advanced(by: 29)
+        for offset in 0..<30 {
+            now = fresh.advanced(by: offset).utcDate
+            XCTAssertTrue(store.toggleToday(for: item.id))
+        }
+        XCTAssertEqual(store.items[0].pastLifecycles.first?.entries.count, 29)
+        XCTAssertEqual(store.items[0].lifecycle.trophy?.earnedOn, fresh.advanced(by: 29))
         XCTAssertFalse(store.toggleToday(for: item.id))
         XCTAssertEqual(try persistence.load().items, store.items)
     }

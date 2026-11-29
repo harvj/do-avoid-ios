@@ -6,21 +6,30 @@ struct TimelineView: View {
     let appearance: FieldAppearance
     @Binding var kind: DoAvoidKind
     @Binding var drafts: [HistoryDate: HistoryDraft]
+    @Binding var zoom: Double
+    @Binding var savedPosition: CGPoint?
 
     @State private var rows: [UUID: HistoryRow] = [:]
     @State private var offset = CGPoint.zero
     @State private var editing: HistoryDate?
     @State private var saveConflict = false
     @State private var showsLegend = false
+    @State private var showsDrafts = false
+    @State private var scrollRequest: ScrollRequest?
+    @State private var zooming = false
+    @State private var pinchStart = 1.0
+    @State private var pinchPosition = CGPoint.zero
+    @State private var pinchFocus = CGPoint.zero
+    @State private var viewportSize = CGSize.zero
     @ScaledMetric(relativeTo: .caption) private var scaledCellWidth = 48.0
     @ScaledMetric(relativeTo: .caption) private var scaledNameWidth = 106.0
 
     private let tileGap: CGFloat = 3
 
-    private var cellWidth: CGFloat { max(44, scaledCellWidth) }
-    private var rowHeight: CGFloat { max(44, scaledCellWidth * 0.88) }
+    private var cellWidth: CGFloat { max(44, scaledCellWidth) * zoom }
+    private var rowHeight: CGFloat { max(44, scaledCellWidth * 0.88) * zoom }
     private var nameWidth: CGFloat { min(180, scaledNameWidth) }
-    private var headerHeight: CGFloat { max(33, rowHeight * 0.7) }
+    private var headerHeight: CGFloat { max(33, scaledCellWidth * 0.62) }
     private var calendar: HistoryCalendar { HistoryCalendar(items: store.items, today: store.today) }
     private var items: [DoAvoidItem] { store.items.filter { $0.kind == kind } }
 
@@ -34,6 +43,8 @@ struct TimelineView: View {
             }
             GeometryReader { viewport in
                 chart(in: viewport.size)
+                    .onAppear { viewportSize = viewport.size }
+                    .onChange(of: viewport.size) { viewportSize = $0 }
             }
         }
         .background(Color(uiColor: .systemBackground))
@@ -46,12 +57,39 @@ struct TimelineView: View {
             get: { editing != nil },
             set: { if !$0 { editing = nil } }
         ), titleVisibility: .visible, presenting: editing) { date in
-            Button(dateOutcomeLabel(.successful)) { stage(date, as: .successful) }
-            Button(dateOutcomeLabel(.unsuccessful)) { stage(date, as: .unsuccessful) }
-            if drafts[date] != nil {
-                Button("Remove pending change") { updateDraft(nil, at: date) }
+            if let item = store.items.first(where: { $0.id == date.item }),
+               item.canEditHistory(on: date.day, today: store.today) {
+                let stored = HistoryDraft.recordedOutcome(kind: item.kind, entry: item.entries[date.day])
+                ForEach(HistoryDraft.choices(kind: item.kind, day: date.day, today: store.today), id: \.self) { outcome in
+                    if outcome != stored && drafts[date]?.outcome != outcome {
+                        Button(dateOutcomeLabel(outcome, kind: item.kind)) { stage(date, as: outcome) }
+                    }
+                }
+                if drafts[date] != nil {
+                    Button("Remove pending change") { updateDraft(nil, at: date) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("Done") {}
             }
-            Button("Cancel", role: .cancel) {}
+        } message: { date in
+            Text(inspection(for: date))
+        }
+        .sheet(isPresented: $showsDrafts) {
+            NavigationStack {
+                List(drafts.values.sorted {
+                    ($0.date.day, $0.date.item.uuidString) < ($1.date.day, $1.date.item.uuidString)
+                }, id: \.date) { draft in
+                    if let item = store.items.first(where: { $0.id == draft.date.item }) {
+                        VStack(alignment: .leading) {
+                            Text("\(item.title) · \(draft.date.day.formatted())")
+                            Text(inspection(for: draft.date)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .navigationTitle("Pending corrections")
+                .toolbar { Button("Done") { showsDrafts = false } }
+            }
         }
     }
 
@@ -89,7 +127,9 @@ struct TimelineView: View {
             .pickerStyle(.segmented)
             .frame(maxWidth: 225)
             .accessibilityIdentifier("history.type")
-            Spacer()
+            Spacer(minLength: 4)
+            zoomControl("Zoom out", symbol: "minus.magnifyingglass", factor: 1 / 1.25, disabled: zoom <= 0.75)
+            zoomControl("Zoom in", symbol: "plus.magnifyingglass", factor: 1.25, disabled: zoom >= 1.75)
             Button {
                 showsLegend.toggle()
             } label: {
@@ -98,7 +138,7 @@ struct TimelineView: View {
             .accessibilityLabel("History key")
             .popover(isPresented: $showsLegend) { legend }
             if !drafts.isEmpty {
-                Text("\(drafts.count) pending")
+                Button("\(drafts.count) pending") { showsDrafts = true }
                     .font(.caption)
                     .accessibilityIdentifier("history.pending")
                 Button("Cancel") { drafts.removeAll(); saveConflict = false }
@@ -149,7 +189,7 @@ struct TimelineView: View {
                             TimelineCell(item: item, day: date, cell: rows[item.id]?[date] ?? .outside,
                                          appearance: appearance, today: calendar.today, gap: tileGap, pending: drafts[key] != nil,
                                          canInteract: inViewport) {
-                                editing = key
+                                if !zooming { editing = key }
                             }
                             .id(key)
                             .frame(width: cellWidth, height: rowHeight)
@@ -161,12 +201,19 @@ struct TimelineView: View {
                 }
                 .frame(width: width, height: height, alignment: .topLeading)
                 .background {
-                    HistoryScrollPosition { position in
+                    HistoryScrollPosition(request: scrollRequest, contentSize: CGSize(width: width, height: height), changed: { position in
                         if offset != position { offset = position }
-                    }
+                        if !zooming { savedPosition = position }
+                    }, pinch: handlePinch)
                 }
             }
-            .onAppear { proxy.scrollTo("history.latest", anchor: .topTrailing) }
+            .onAppear {
+                if let savedPosition {
+                    scrollRequest = ScrollRequest(position: savedPosition)
+                } else {
+                    proxy.scrollTo("history.latest", anchor: .topTrailing)
+                }
+            }
             .clipped()
             .accessibilityIdentifier("history.calendar")
             .overlay(alignment: .topLeading) {
@@ -249,9 +296,76 @@ struct TimelineView: View {
         return "\(item.title) · \(editing.day.formatted())"
     }
 
-    private func dateOutcomeLabel(_ outcome: DailyOutcome) -> String {
-        if kind == .avoidItem { return outcome == .successful ? "Confirm avoidance" : "Record violation" }
-        return outcome == .successful ? "Mark completed" : "Mark unsuccessful"
+    private func inspection(for date: HistoryDate) -> String {
+        guard let item = store.items.first(where: { $0.id == date.item }) else { return "" }
+        let status = item.historyCycleStatus(on: date.day, today: store.today)
+        let original = HistoryRow(item: item, today: store.today)[date.day]
+        let displayed = rows[item.id] ?? HistoryRow(
+            item: item, today: store.today, drafts: drafts.values.filter { $0.date.item == item.id }
+        )
+        let level = displayed[date.day].level.map { "Level \($0)" } ?? "No known level"
+        let type = item.kind == .doItem ? "DO" : "AVOID"
+        var lines = ["\(type) · \(level) · \(status)", "Recorded outcome: \(original.mark.label)"]
+        if let draft = drafts[date] {
+            lines.append("Pending: \(dateOutcomeLabel(draft.outcome, kind: item.kind))")
+        }
+        if !original.editable {
+            lines.append(status == "Completion awaiting acknowledgment"
+                         ? "Acknowledge completion in the Field to protect the earned achievement."
+                         : "This date is available for inspection.")
+        } else if item.kind == .avoidItem && date.day == store.today {
+            lines.append("Today remains provisional until the day ends if there is no violation.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func dateOutcomeLabel(_ outcome: DailyOutcome, kind: DoAvoidKind) -> String {
+        switch (kind, outcome) {
+        case (.doItem, .successful): return "Mark completed"
+        case (.doItem, .unsuccessful): return "Mark unsuccessful"
+        case (.doItem, _): return "Set to unrecorded"
+        case (.avoidItem, .successful): return "Confirm avoidance"
+        case (.avoidItem, .unsuccessful): return "Record violation"
+        case (.avoidItem, _): return "Set to provisional"
+        }
+    }
+
+    private func zoomControl(_ label: String, symbol: String, factor: Double, disabled: Bool) -> some View {
+        Button {
+            let focus = CGPoint(x: (nameWidth + viewportSize.width) / 2,
+                                y: (headerHeight + viewportSize.height) / 2)
+            setZoom(zoom * factor, from: zoom, position: offset, initialFocus: focus, focus: focus)
+        } label: {
+            Image(systemName: symbol).frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int((zoom * 100).rounded())) percent")
+        .disabled(disabled)
+    }
+
+    private func handlePinch(_ state: UIGestureRecognizer.State, scale: CGFloat, focus: CGPoint, position: CGPoint) {
+        switch state {
+        case .began:
+            zooming = true
+            pinchStart = zoom
+            pinchPosition = position
+            pinchFocus = focus
+        case .changed:
+            setZoom(pinchStart * scale, from: pinchStart, position: pinchPosition, initialFocus: pinchFocus, focus: focus)
+        case .ended, .cancelled, .failed:
+            zooming = false
+        default: break
+        }
+    }
+
+    private func setZoom(_ proposed: Double, from initial: Double, position: CGPoint, initialFocus: CGPoint, focus: CGPoint) {
+        let newZoom = min(1.75, max(0.75, proposed))
+        let target = CGPoint(
+            x: max(0, (position.x + initialFocus.x - nameWidth) * newZoom / initial - focus.x + nameWidth),
+            y: max(0, (position.y + initialFocus.y - headerHeight) * newZoom / initial - focus.y + headerHeight)
+        )
+        zoom = newZoom
+        scrollRequest = ScrollRequest(position: target)
     }
 
     private func stage(_ date: HistoryDate, as outcome: DailyOutcome) {
@@ -268,21 +382,36 @@ struct TimelineView: View {
     }
 }
 
-/// Reports the UIKit content offset, including programmatic jumps and both axes.
+private struct ScrollRequest {
+    let id = UUID()
+    let position: CGPoint
+}
+
+/// Reports the native scroll position and turns a two-finger pinch into grid geometry updates.
 private struct HistoryScrollPosition: UIViewRepresentable {
+    let request: ScrollRequest?
+    let contentSize: CGSize
     let changed: (CGPoint) -> Void
+    let pinch: (UIGestureRecognizer.State, CGFloat, CGPoint, CGPoint) -> Void
 
     func makeUIView(context: Context) -> Anchor { Anchor() }
 
     func updateUIView(_ view: Anchor, context: Context) {
         view.changed = changed
+        view.pinch = pinch
+        view.move(request, expecting: contentSize)
         view.report()
     }
 
     final class Anchor: UIView {
         var changed: ((CGPoint) -> Void)?
+        var pinch: ((UIGestureRecognizer.State, CGFloat, CGPoint, CGPoint) -> Void)?
+        private lazy var recognizer = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        private var lastRequest: UUID?
+        private var pending: (request: ScrollRequest, size: CGSize)?
         private weak var scroll: UIScrollView?
         private var observation: NSKeyValueObservation?
+        private var sizeObservation: NSKeyValueObservation?
         private var lastReported: CGPoint?
 
         init() {
@@ -294,7 +423,9 @@ private struct HistoryScrollPosition: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            scroll?.removeGestureRecognizer(recognizer)
             observation = nil
+            sizeObservation = nil
             lastReported = nil
             scroll = nil
             guard window != nil else { return }
@@ -302,6 +433,11 @@ private struct HistoryScrollPosition: UIViewRepresentable {
             while let view = ancestor {
                 if let scroll = view as? UIScrollView {
                     self.scroll = scroll
+                    scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+                    scroll.addGestureRecognizer(recognizer)
+                    sizeObservation = scroll.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+                        DispatchQueue.main.async { self?.applyPendingMove() }
+                    }
                     observation = scroll.observe(\.contentOffset, options: [.initial, .new]) { [weak self] _, _ in
                         self?.report()
                     }
@@ -311,8 +447,37 @@ private struct HistoryScrollPosition: UIViewRepresentable {
             }
         }
 
+        @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+            guard let scroll else { return }
+            let point = gesture.location(in: scroll)
+            let origin = scroll.contentOffset
+            let inset = scroll.adjustedContentInset
+            pinch?(gesture.state, gesture.scale, CGPoint(x: point.x - origin.x, y: point.y - origin.y),
+                   CGPoint(x: max(0, origin.x + inset.left), y: max(0, origin.y + inset.top)))
+        }
+
+        func move(_ request: ScrollRequest?, expecting size: CGSize) {
+            guard let request, lastRequest != request.id else { return }
+            lastRequest = request.id
+            pending = (request, size)
+            DispatchQueue.main.async { [weak self] in self?.applyPendingMove() }
+        }
+
+        private func applyPendingMove() {
+            guard let pending, let scroll,
+                  abs(scroll.contentSize.width - pending.size.width) < 2,
+                  abs(scroll.contentSize.height - pending.size.height) < 2 else { return }
+            self.pending = nil
+            let inset = scroll.adjustedContentInset
+            let maxX = max(0, scroll.contentSize.width - scroll.bounds.width + inset.left + inset.right)
+            let maxY = max(0, scroll.contentSize.height - scroll.bounds.height + inset.top + inset.bottom)
+            scroll.setContentOffset(CGPoint(x: min(maxX, pending.request.position.x) - inset.left,
+                                            y: min(maxY, pending.request.position.y) - inset.top), animated: false)
+            report()
+        }
+
         func report() {
-            guard let scroll, changed != nil else { return }
+            guard pending == nil, let scroll, changed != nil else { return }
             let point = CGPoint(x: max(0, scroll.contentOffset.x + scroll.adjustedContentInset.left),
                                 y: max(0, scroll.contentOffset.y + scroll.adjustedContentInset.top))
             guard lastReported != point else { return }
@@ -349,16 +514,16 @@ private struct TimelineCell: View {
 
     var body: some View {
         Group {
-            if cell.editable && canInteract {
+            if canInteract {
                 Button(action: edit) {
                     printedCell
                         .contentShape(Rectangle())
                         .background {
-                            if appearance == .glass { GlassPressFeedback { pressed = $0 } }
+                            if appearance == .glass && cell.editable { GlassPressFeedback { pressed = $0 } }
                         }
                 }
                 .buttonStyle(HistoryTileButtonStyle())
-                .accessibilityHint("Reconcile this day")
+                .accessibilityHint(cell.editable ? "Edit this day" : "Inspect this read-only day")
             } else {
                 printedCell.accessibilityElement(children: .ignore)
             }

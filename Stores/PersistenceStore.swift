@@ -1,7 +1,7 @@
 import Foundation
 
 struct PersistenceStore {
-    static let currentVersion = 3
+    static let currentVersion = 4
 
     enum Failure: LocalizedError {
         case unsupportedVersion(Int)
@@ -43,7 +43,8 @@ struct PersistenceStore {
 
     private struct Decoded {
         let items: [DoAvoidItem]
-        let isLegacy: Bool
+        let version: Int
+        var isLegacy: Bool { version < PersistenceStore.currentVersion }
     }
 
     private let directory: URL
@@ -71,7 +72,7 @@ struct PersistenceStore {
                 return Loaded(items: decoded.items, primary: primary, didRecoverBackup: false)
             }
             try preserve(primary, as: "legacy")
-            let items = migrate(decoded.items, asOf: day)
+            let items = decoded.version < 3 ? migrate(decoded.items, asOf: day) : decoded.items
             let migrated = try encode(items)
             if let backup = try read(backupURL) {
                 try checkBackupVersion(backup)
@@ -94,7 +95,7 @@ struct PersistenceStore {
         if decoded.isLegacy {
             try preserve(backup, as: "legacy")
         }
-        let items = decoded.isLegacy ? migrate(decoded.items, asOf: day) : decoded.items
+        let items = decoded.version < 3 ? migrate(decoded.items, asOf: day) : decoded.items
         let restored = decoded.isLegacy ? try encode(items) : backup
         try writeAtomically(restored, primaryURL)
         return Loaded(items: items, primary: restored, didRecoverBackup: true)
@@ -156,21 +157,21 @@ struct PersistenceStore {
         let decoder = JSONDecoder()
         do {
             let items: [DoAvoidItem]
-            let isLegacy: Bool
+            let version: Int
             if let header = try? decoder.decode(Header.self, from: data) {
                 guard (1...Self.currentVersion).contains(header.version) else {
                     throw Failure.unsupportedVersion(header.version)
                 }
                 decoder.userInfo[.requiresLifecycle] = header.version >= 2
                 items = try decoder.decode(Snapshot.self, from: data).items
-                isLegacy = header.version < Self.currentVersion
+                version = header.version
             } else {
                 let legacy = try decoder.decode([LegacyItem].self, from: data)
                 items = try legacy.map { try $0.migrated(in: migrationTimeZone) }
-                isLegacy = true
+                version = 0
             }
             try validateItemIDs(items)
-            return Decoded(items: items, isLegacy: isLegacy)
+            return Decoded(items: items, version: version)
         } catch is DecodingError {
             return nil
         } catch Failure.invalidHistory {

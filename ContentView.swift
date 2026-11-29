@@ -23,6 +23,8 @@ struct ContentView: View {
     @State private var appMode: AppMode = .field
     @State private var fieldFilter: FieldFilter = .all
     @State private var fieldTipIndex = 0
+    @State private var historyZoom = 1.0
+    @State private var historyPosition: CGPoint?
     @State private var historyKind: DoAvoidKind = .doItem
     @State private var historyDrafts: [HistoryDate: HistoryDraft] = [:]
     @State private var showsFieldSettings = false
@@ -156,7 +158,7 @@ struct ContentView: View {
 
     @ViewBuilder private var mainContent: some View {
         if isLandscape {
-            TimelineView(store: store, appearance: indicators.appearance, kind: $historyKind, drafts: $historyDrafts)
+            TimelineView(store: store, appearance: indicators.appearance, kind: $historyKind, drafts: $historyDrafts, zoom: $historyZoom, savedPosition: $historyPosition)
         } else {
             switch appMode {
             case .field:

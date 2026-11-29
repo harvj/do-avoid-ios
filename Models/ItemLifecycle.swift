@@ -10,6 +10,7 @@ struct ItemLifecycle: Codable, Equatable {
     var target: TargetLifetime
     var originalTarget: TargetLifetime?
     var closedOn: CivilDay?
+    var endUncertain: Bool?
     var trophy: CompletionTrophy?
 }
 

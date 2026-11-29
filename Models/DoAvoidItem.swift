@@ -18,6 +18,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     var isRetired: Bool
     var lifecycle: ItemLifecycle
     private(set) var pastLifecycles: [PastLifecycle]
+    private(set) var corrections: [HistoryCorrection] = []
 
     init(
         title: String,
@@ -48,7 +49,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, kind, createdAt, createdDay, entries, isRetired, lifecycle, pastLifecycles
+        case id, title, kind, createdAt, createdDay, entries, isRetired, lifecycle, pastLifecycles, corrections
     }
 
     init(from decoder: Decoder) throws {
@@ -73,6 +74,12 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
             entries: entries,
             isRetired: try container.decode(Bool.self, forKey: .isRetired)
         )
+        corrections = try container.decodeIfPresent([HistoryCorrection].self, forKey: .corrections) ?? []
+        guard corrections.allSatisfy({ $0.day >= $0.cycleStart &&
+            ($0.before == nil || $0.before?.day == $0.day) &&
+            ($0.after == nil || $0.after?.day == $0.day) }) else {
+            throw DecodingError.dataCorruptedError(forKey: .corrections, in: container, debugDescription: "Invalid correction")
+        }
         if decoder.userInfo[.requiresLifecycle] as? Bool == true {
             lifecycle = try container.decode(ItemLifecycle.self, forKey: .lifecycle)
             pastLifecycles = try container.decode([PastLifecycle].self, forKey: .pastLifecycles)
@@ -125,6 +132,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         try container.encode(isRetired, forKey: .isRetired)
         try container.encode(lifecycle, forKey: .lifecycle)
         try container.encode(pastLifecycles, forKey: .pastLifecycles)
+        if !corrections.isEmpty { try container.encode(corrections, forKey: .corrections) }
     }
 
     var allEntriesSorted: [DayEntry] {
@@ -171,6 +179,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     mutating func toggleMarked(on day: CivilDay) {
         var entry = entries[day] ?? DayEntry(day: day)
         entry.isMarked.toggle()
+        entry.outcomeUnrecorded = nil
         if kind == .avoidItem { entry.avoidConfirmed = nil }
         entries[day] = entry
     }
@@ -201,7 +210,27 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         }
     }
 
+    mutating func applyCorrection(_ outcome: DailyOutcome, on day: CivilDay, timestamp: Date?) {
+        let before = entries[day]
+        if kind == .doItem && outcome == .pending {
+            if var entry = before, entry.note != nil || entry.count != nil {
+                entry.isMarked = false
+                entry.outcomeUnrecorded = true
+                entries[day] = entry
+            } else {
+                entries[day] = nil
+            }
+        } else {
+            recordOutcome(outcome, on: day, attempt: nil)
+        }
+        if let timestamp, before != entries[day] {
+            corrections.append(HistoryCorrection(cycleStart: lifecycle.start, day: day, timestamp: timestamp,
+                                                 before: before, after: entries[day]))
+        }
+    }
+
     private func apply(_ outcome: DailyOutcome, to entry: inout DayEntry) {
+        entry.outcomeUnrecorded = nil
         if kind == .doItem {
             entry.isMarked = outcome == .successful
         } else {
@@ -229,7 +258,10 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     mutating func reactivate(on day: CivilDay, target: TargetLifetime) {
         let start = max(day, lifecycle.closedOn?.advanced(by: 1) ?? lifecycle.start)
         var closed = lifecycle
-        closed.closedOn = closed.closedOn ?? start
+        if closed.closedOn == nil {
+            closed.endUncertain = true
+            closed.closedOn = start
+        }
         pastLifecycles.append(PastLifecycle(lifecycle: closed, entries: allEntriesSorted))
         entries = [:]
         lifecycle = ItemLifecycle(start: start, target: target)
