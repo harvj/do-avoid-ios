@@ -63,7 +63,6 @@ struct FieldDisplay {
     var labels = true
     var clocks = true
     var provisional = true
-    var previous = true
     var showsHelp = true
 }
 
@@ -72,7 +71,6 @@ struct FieldIndicatorSettings: DynamicProperty {
     @AppStorage var showsTypeLabels: Bool
     @AppStorage var showsClocks: Bool
     @AppStorage var showsProvisional: Bool
-    @AppStorage var showsPrevious: Bool
     @AppStorage var showsHelp: Bool
 
     init(store: UserDefaults? = nil) {
@@ -80,13 +78,12 @@ struct FieldIndicatorSettings: DynamicProperty {
         _showsTypeLabels = AppStorage(wrappedValue: true, "field.showsTypeLabels", store: store)
         _showsClocks = AppStorage(wrappedValue: true, "field.showsClocks", store: store)
         _showsProvisional = AppStorage(wrappedValue: true, "field.showsProvisional", store: store)
-        _showsPrevious = AppStorage(wrappedValue: true, "field.showsPrevious", store: store)
         _showsHelp = AppStorage(wrappedValue: true, "field.showsHelpWithFewItems", store: store)
     }
 
     var display: FieldDisplay {
         FieldDisplay(appearance: appearance, labels: showsTypeLabels, clocks: showsClocks,
-                     provisional: showsProvisional, previous: showsPrevious, showsHelp: showsHelp)
+                     provisional: showsProvisional, showsHelp: showsHelp)
     }
 }
 

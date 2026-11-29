@@ -90,9 +90,6 @@ struct ContentView: View {
                         Toggle("Provisional avoidance", isOn: Binding(
                             get: { indicators.showsProvisional }, set: { indicators.showsProvisional = $0 }
                         ))
-                        Toggle("Previous trophies", isOn: Binding(
-                            get: { indicators.showsPrevious }, set: { indicators.showsPrevious = $0 }
-                        ))
                         Toggle("Show help in Field with one item", isOn: Binding(
                             get: { indicators.showsHelp }, set: { indicators.showsHelp = $0 }
                         ))

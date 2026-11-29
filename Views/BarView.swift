@@ -28,7 +28,7 @@ enum FieldDailyIndicator: Equatable {
         case .completedDo: return "DO completed today"
         case .provisionalAvoid: return "AVOID provisionally successful today"
         case .violatedAvoid: return "AVOID violated today"
-        case .complete: return "Level 7, complete, trophy earned, awaiting acknowledgment"
+        case .complete: return "Level 7, established, awaiting your choice"
         }
     }
 
@@ -57,10 +57,6 @@ struct BarView: View {
     private var ink: Color { ProgressionSkin.ink(for: item.kind, level: projection.level) }
     private var type: String { item.kind == .doItem ? "DO" : "AVOID" }
     private var provisional: Bool { display.provisional && projection.provisionalDays > 0 && !projection.completed }
-    private var earnedTrophies: TrophyDisplay? {
-        guard display.previous, item.previousTrophies > 0 else { return nil }
-        return TrophyDisplay(completedCycles: item.previousTrophies)
-    }
     private var forecast: ProgressionForecast? { display.clocks ? projection.forecast : nil }
     private var accessibleStatus: String {
         var values: [String]
@@ -79,13 +75,6 @@ struct BarView: View {
                     values.append("Completion awaiting confirmation")
                 }
             }
-        }
-        if let earnedTrophies {
-            let counts = TrophyTier.allCases.compactMap { tier -> String? in
-                let count = earnedTrophies[tier]
-                return count > 0 ? "\(count) \(tier.rawValue)" : nil
-            }
-            values.append("\(item.previousTrophies) previous completions: \(counts.joined(separator: ", "))")
         }
         return values.joined(separator: ", ")
     }
@@ -113,22 +102,19 @@ struct BarView: View {
             } label: {
                 HStack(spacing: textSize.isAccessibilitySize ? 4 : 6) {
                     if display.labels || provisional { helperColumn }
-                    if projection.completed {
-                        Image(systemName: "trophy.fill")
-                            .font(.body.weight(.semibold))
-                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                            .frame(width: 34)
-                    } else if let forecast {
-                        clock(forecast)
-                    } else {
-                        Color.clear.frame(width: 34, height: 34)
-                    }
-                    titleGroup
-                    statusColumn
+                    if let forecast { clock(forecast) }
+                    Text(item.title)
+                        .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
+                        .textCase(.uppercase)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    if !projection.completed { statusColumn }
                 }
                 .padding(.leading, textSize.isAccessibilitySize ? 8 : 12)
                 .padding(.trailing, onDetails == nil ? 12 : 0)
-                .padding(.vertical, earnedTrophies == nil ? 12 : 5)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
@@ -151,22 +137,6 @@ struct BarView: View {
         }
         .foregroundStyle(ink)
         .background(fill)
-    }
-
-    private var titleGroup: some View {
-        VStack(spacing: 3) {
-            Text(item.title)
-                .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
-                .textCase(.uppercase)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            if let earnedTrophies {
-                TrophyRow(collection: earnedTrophies)
-                    .accessibilityHidden(true)
-            }
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private var helperColumn: some View {
@@ -372,76 +342,5 @@ private struct GlassOptics: View, Animatable {
         light.draw(map, in: CGRect(x: horizontalOffset - size.width * 0.18 - 4 * compression,
                                    y: top + 4 * compression,
                                    width: size.width * 1.35, height: height))
-    }
-}
-
-private struct TrophyRow: View {
-    let collection: TrophyDisplay
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(limit: 5)
-            row(limit: 4)
-            row(limit: 3)
-            row(limit: 2)
-            row(limit: 1)
-            overflow(collection.emblemCount)
-        }
-    }
-
-    private func row(limit: Int) -> some View {
-        let tiers = collection.visibleTiers(limit: limit)
-        return HStack(spacing: 4) {
-            ForEach(tiers.indices, id: \.self) { index in
-                TrophyEmblem(tier: tiers[index])
-            }
-            if collection.emblemCount > tiers.count {
-                overflow(collection.emblemCount - tiers.count)
-            }
-        }
-        .fixedSize()
-    }
-
-    private func overflow(_ count: Int) -> some View {
-        Text("+\(count.formatted())")
-            .font(.caption2.monospacedDigit().weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-    }
-}
-
-/// A ring distinguishes silver. Gold adds a sparkle to the ring and cup.
-struct TrophyEmblem: View {
-    let tier: TrophyTier
-
-    private var metal: Color {
-        switch tier {
-        case .yellow: return Color(red: 0.98, green: 0.81, blue: 0.26)
-        case .silver: return Color(red: 0.86, green: 0.91, blue: 0.96)
-        case .gold: return Color(red: 1, green: 0.66, blue: 0.19)
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 3).fill(Color(white: 0.18))
-            if tier != .yellow {
-                Circle().strokeBorder(metal.opacity(0.85), lineWidth: 0.7).padding(1.4)
-            }
-            Image(systemName: "trophy.fill")
-                .resizable()
-                .scaledToFit()
-                .padding(tier == .yellow ? 3 : 4.4)
-            if tier == .gold {
-                Image(systemName: "sparkle")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            }
-        }
-        .foregroundStyle(metal)
-        .frame(width: 17, height: 16)
-        .accessibilityHidden(true)
     }
 }

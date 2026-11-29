@@ -2,30 +2,17 @@ import XCTest
 
 final class FieldInteractionTests: XCTestCase {
     @MainActor
-    func testAccumulatedCollectionPreservesControlsAndPreference() throws {
+    func testFieldHidesAchievementsButDetailsPreservesAllTiers() throws {
         let app = try launch(trophyCollection: true)
         let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Read now"))
             .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
         let details = app.buttons["Details for Read now"]
-        func setVisibility(_ shown: Bool) {
-            app.buttons["Field display settings"].tap()
-            let setting = app.switches["Previous trophies"]
-            let desired = shown ? "1" : "0"
-            if setting.value as? String != desired {
-                setting.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-            }
-            XCTAssertEqual(setting.value as? String, desired)
-            app.buttons["Done"].tap()
+        for term in ["trophy", "yellow", "silver", "gold", "previous completions"] {
+            XCTAssertFalse((bar.value as? String)?.localizedCaseInsensitiveContains(term) == true)
         }
-        setVisibility(true)
-        XCTAssertTrue((bar.value as? String)?.contains("1 gold, 1 silver, 2 yellow") == true)
-        let detailsFrame = details.frame
-        setVisibility(false)
-        XCTAssertFalse((bar.value as? String)?.contains("previous completions") == true)
-        XCTAssertEqual(details.frame, detailsFrame)
-        app.launch()
-        XCTAssertFalse((bar.value as? String)?.contains("previous completions") == true)
-        setVisibility(true)
+        app.buttons["Field display settings"].tap()
+        XCTAssertFalse(app.switches["Previous trophies"].exists)
+        app.buttons["Done"].tap()
         bar.tap()
         XCTAssertTrue((bar.value as? String)?.contains("completed today") == true)
         details.tap()
@@ -37,6 +24,39 @@ final class FieldInteractionTests: XCTestCase {
                 format: "label CONTAINS %@ AND label CONTAINS %@", tier, String(count)
             )).firstMatch.exists)
         }
+    }
+
+    @MainActor
+    func testEstablishedMoveOnAndPracticeAgain() throws {
+        let app = try launch(goldOnly: true)
+        let details = app.buttons["Details for Gold Do"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        details.tap()
+        app.buttons["Established — Move on"].tap()
+        XCTAssertTrue(app.staticTexts["Nothing here yet."].waitForExistence(timeout: 5))
+        app.buttons["Archive"].tap()
+        app.buttons.containing(.staticText, identifier: "Gold Do").firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Archived on")).firstMatch.exists)
+        app.buttons["Practice again"].tap()
+        app.buttons["Start at Level 1"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Gold Do"))
+            .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+        XCTAssertTrue((bar.value as? String)?.contains("Level 1, next cycle starts tomorrow") == true)
+    }
+
+    @MainActor
+    func testKeepPracticingReturnsSameBarToLevelOne() throws {
+        let app = try launch(goldOnly: true)
+        let details = app.buttons["Details for Gold Do"]
+        details.tap()
+        app.buttons["Keep practicing"].tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Details for Gold Do").count, 1)
+        let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Gold Do"))
+            .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+        XCTAssertEqual(bar.value as? String, "Level 1, next cycle starts tomorrow")
     }
 
     @MainActor
@@ -110,9 +130,9 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertTrue((doing.value as? String)?.contains("not yet completed") == true)
 
         let gold = bar("Gold Do")
-        XCTAssertTrue((gold.value as? String)?.contains("awaiting acknowledgment") == true)
+        XCTAssertTrue((gold.value as? String)?.contains("awaiting your choice") == true)
         gold.tap()
-        XCTAssertTrue(app.buttons["Stop and archive"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Established — Move on"].waitForExistence(timeout: 4))
         app.buttons["Done"].tap()
 
         app.buttons["field.filter.AVOIDs"].tap()
@@ -359,7 +379,7 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(empty: Bool = false, single: Bool = false, shortMixed: Bool = false, trophyCollection: Bool = false) throws -> XCUIApplication {
+    private func launch(empty: Bool = false, single: Bool = false, shortMixed: Bool = false, trophyCollection: Bool = false, goldOnly: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -403,6 +423,7 @@ final class FieldInteractionTests: XCTestCase {
         }
         else if empty { items = [] }
         else if single { items = [mixed[1]] }
+        else if goldOnly { items = [mixed[0]] }
         else if shortMixed { items = [mixed[1], mixed[mixed.count - 1]] }
         else { items = mixed }
         app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = String(decoding: try JSONSerialization.data(

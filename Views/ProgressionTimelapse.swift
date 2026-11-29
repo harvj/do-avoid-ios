@@ -11,21 +11,21 @@ enum ProgressionTimelapse {
         let name: String
         let kind: DoAvoidKind
         let policy: String
-        var stops = false
+        var movesOnAfterCompletion = false
         var successful: (Int) -> Bool
     }
 
     private static let scenarios: [Scenario] = [
-        .init(name: "Read daily", kind: .doItem, policy: "Complete every day; continue", successful: { _ in true }),
-        .init(name: "Skip soda", kind: .avoidItem, policy: "Avoid every day; confirm yesterday; continue", successful: { _ in true }),
+        .init(name: "Read daily", kind: .doItem, policy: "Complete every day and choose Keep practicing", successful: { _ in true }),
+        .init(name: "Skip soda", kind: .avoidItem, policy: "Avoid every day, confirm yesterday, and keep practicing", successful: { _ in true }),
         .init(name: "Stretch", kind: .doItem, policy: "Miss every thirteenth day", successful: { $0 % 13 != 0 }),
         .init(name: "Skip late coffee", kind: .avoidItem, policy: "Violate every seventeenth day", successful: { $0 % 17 != 0 }),
         .init(name: "Practice piano", kind: .doItem, policy: "Three consecutive misses every 27 days", successful: { ![19, 20, 21].contains($0 % 27) }),
-        .init(name: "Avoid late snacks", kind: .avoidItem, policy: "Two violations on days 22 and 23; then recover", successful: { ![22, 23].contains($0) }),
+        .init(name: "Avoid late snacks", kind: .avoidItem, policy: "Two violations on days 22 and 23, then recover", successful: { ![22, 23].contains($0) }),
         .init(name: "Study Spanish", kind: .doItem, policy: "Alternate nine successful and three missed days", successful: { ($0 - 1) % 12 < 9 }),
-        .init(name: "Walk at lunch", kind: .doItem, policy: "Complete first cycle, then stop", stops: true, successful: { _ in true }),
-        .init(name: "Avoid scrolling", kind: .avoidItem, policy: "Avoid six days, violate one; continue", successful: { $0 % 7 != 0 }),
-        .init(name: "Sketch", kind: .doItem, policy: "Miss days 20 through 24; resume daily", successful: { !(20...24).contains($0) }),
+        .init(name: "Walk at lunch", kind: .doItem, policy: "Move on after completion, return on day 180, and move on after the second cycle", movesOnAfterCompletion: true, successful: { _ in true }),
+        .init(name: "Avoid scrolling", kind: .avoidItem, policy: "Avoid six days, violate one, and keep practicing", successful: { $0 % 7 != 0 }),
+        .init(name: "Sketch", kind: .doItem, policy: "Miss days 20 through 24, then resume daily", successful: { !(20...24).contains($0) }),
     ]
 
     private struct Tally {
@@ -82,13 +82,10 @@ enum ProgressionTimelapse {
         var foundRegression = false
         var foundRecovery = false
         var foundContinuation = false
-        var capturedCollections: Set<Int> = []
-        let milestones = [
-            1: "One yellow", 4: "Four yellow", 5: "One silver",
-            8: "One silver and three yellow", 10: "One gold",
-            11: "One gold and one yellow", 17: "One gold, one silver and two yellow",
-            20: "Two gold", 25: "Two gold and one silver",
-        ]
+        let walk = items[7].id
+        let returnDay = 180
+        var firstArchivedCycle: PastLifecycle?
+        var walkedAgain = false
         let keyDays: Set<Int> = [1, 5, 10, 15, 20, 25, 30, 31, 365, days]
 
         func frame(dayNumber: Int, caption: String) throws {
@@ -116,6 +113,17 @@ enum ProgressionTimelapse {
             day = first.advanced(by: number - 1)
             store.foreground() // Confirms only yesterday's unviolated AVOID days.
             guard store.notice == nil else { throw ExportFailure.storeWrite }
+            if number == returnDay {
+                guard let firstArchivedCycle, store.items[7].isRetired,
+                      store.reactivate(walk), store.items[7].id == walk,
+                      store.items[7].lifecycle.start == day, store.items[7].trophyCount == 1,
+                      store.items[7].pastLifecycles == [firstArchivedCycle],
+                      store.items[7].projection(on: day).level == 1 else {
+                    throw ExportFailure.missingMilestone
+                }
+                walkedAgain = true
+                try frame(dayNumber: number, caption: "Walk at lunch returns to practice at Level 1")
+            }
             for (index, scenario) in scenarios.enumerated() {
                 let item = store.items[index]
                 guard !item.isRetired, item.lifecycle.trophy == nil, day >= item.lifecycle.start else { continue }
@@ -154,41 +162,59 @@ enum ProgressionTimelapse {
             }
 
             let completed = store.items.filter { !$0.isRetired && $0.lifecycle.trophy != nil }
-            let completedSteadyCycle = completed.contains { $0.id == items[0].id }
-            if completedSteadyCycle && store.items[0].trophyCount == 1 {
-                captions.append("First Level 7")
+            let establishedWalk = completed.first { $0.id == walk }
+            if let establishedWalk {
+                captions.append(establishedWalk.trophyCount == 1 ? "Walk at lunch is established"
+                                : "Walk at lunch is established again")
+            }
+            if number == returnDay - 1 {
+                guard store.items[7].isRetired, store.items[7].trophyCount == 1 else {
+                    throw ExportFailure.missingMilestone
+                }
+                captions.append("Walk at lunch remains in the archive")
             }
             try frame(dayNumber: number, caption: captions.joined(separator: " · "))
 
             for item in completed {
                 guard let index = items.firstIndex(where: { $0.id == item.id }),
-                      store.acknowledgeCompletion(for: item.id, continuing: !scenarios[index].stops) else {
+                      store.acknowledgeCompletion(for: item.id, continuing: !scenarios[index].movesOnAfterCompletion) else {
                     throw ExportFailure.storeWrite
                 }
             }
-            let steady = store.items[0]
-            let collectionCaption = completedSteadyCycle ? milestones[steady.previousTrophies] : nil
-            if !completed.isEmpty && (!foundContinuation || !captions.isEmpty || collectionCaption != nil) {
-                let note = foundContinuation ? "Continue · next cycle starts tomorrow" : "First Continue and Stop"
-                if let collectionCaption {
-                    capturedCollections.insert(steady.previousTrophies)
-                    try frame(dayNumber: number, caption: collectionCaption + " · " + note)
+            if let establishedWalk {
+                guard store.items[7].isRetired else { throw ExportFailure.missingMilestone }
+                if establishedWalk.trophyCount == 1 {
+                    guard number == 30, store.items[7].entries.count == 30 else {
+                        throw ExportFailure.missingMilestone
+                    }
+                    firstArchivedCycle = PastLifecycle(lifecycle: store.items[7].lifecycle,
+                                                       entries: store.items[7].allEntriesSorted)
+                    try frame(dayNumber: number, caption: "Established — Move on · Read daily keeps practicing")
                 } else {
-                    try frame(dayNumber: number, caption: note)
+                    guard number == returnDay + 29 else { throw ExportFailure.missingMilestone }
+                    try frame(dayNumber: number, caption: "Walk at lunch moves on with both cycles in history")
+                }
+            }
+            if !foundContinuation && completed.contains(where: { $0.id == items[0].id }) {
+                guard store.items[0].lifecycle.start == day.advanced(by: 1) else {
+                    throw ExportFailure.missingMilestone
                 }
                 foundContinuation = true
             }
         }
 
-        let expectedCollections = Set(milestones.keys.filter { $0 <= days / 30 })
-        guard capturedCollections == expectedCollections,
-              foundRegression, foundRecovery, foundContinuation, store.items[0].trophyCount == days / 30,
-              store.items[7].isRetired, store.items[7].trophyCount == 1 else { throw ExportFailure.missingMilestone }
+        guard let firstArchivedCycle, walkedAgain, foundRegression, foundRecovery, foundContinuation,
+              store.items[0].trophyCount == days / 30,
+              store.items[7].isRetired, store.items[7].id == walk, store.items[7].trophyCount == 2,
+              store.items[7].pastLifecycles == [firstArchivedCycle],
+              store.items[7].entries.count == 30 else { throw ExportFailure.missingMilestone }
         let hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
         var report = """
         # \(days)-day production replay
 
         Gregorian UTC from January 1, 2024. Two independently seeded runs matched. Rendered state SHA-256 `\(hash)`.
+
+        Walk at lunch moved on after day 30, stayed archived for days 31–179, and returned on day 180 with the same item ID and unchanged first-cycle records. It completed a second cycle on day 209 and moved on again. Read daily chose Keep practicing and began the next cycle on the following civil day.
 
         Successful/unsuccessful counts describe eligible simulated activity. A successful AVOID is provisional until the next foreground confirmation. Regressions count decreases in displayed level within the same cycle.
 

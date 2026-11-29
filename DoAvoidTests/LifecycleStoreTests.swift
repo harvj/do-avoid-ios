@@ -84,6 +84,45 @@ final class LifecycleStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testEstablishedBehaviorReturnsMonthsLaterWithItsHistory() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        var now = Date(timeIntervalSince1970: 1_735_689_600)
+        let store = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
+        XCTAssertTrue(store.createItem(title: "Walk", kind: .doItem))
+        let item = try XCTUnwrap(store.items.first)
+        let first = store.today
+        for offset in 0..<30 {
+            now = first.advanced(by: offset).utcDate
+            XCTAssertTrue(store.toggleToday(for: item.id))
+        }
+        XCTAssertTrue(store.acknowledgeCompletion(for: item.id, continuing: false))
+        let archived = try XCTUnwrap(store.items.first)
+        XCTAssertTrue(archived.isRetired)
+        XCTAssertEqual(archived.trophyCount, 1)
+
+        let returnDay = first.advanced(by: 179)
+        now = returnDay.utcDate
+        store.foreground()
+        XCTAssertEqual(store.items, [archived])
+        XCTAssertTrue(store.reactivate(item.id))
+        let returned = try XCTUnwrap(store.items.first)
+        XCTAssertEqual(returned.id, item.id)
+        XCTAssertEqual(returned.lifecycle.start, returnDay)
+        XCTAssertEqual(returned.projection(on: returnDay).level, 1)
+        XCTAssertEqual(returned.pastLifecycles, [PastLifecycle(lifecycle: archived.lifecycle, entries: archived.allEntriesSorted)])
+
+        for offset in 0..<30 {
+            now = returnDay.advanced(by: offset).utcDate
+            XCTAssertTrue(store.toggleToday(for: item.id))
+        }
+        XCTAssertEqual(store.items[0].trophyCount, 2)
+        XCTAssertEqual(store.items[0].pastLifecycles, returned.pastLifecycles)
+        XCTAssertEqual(try persistence.load().items, store.items)
+    }
+
+    @MainActor
     func testDoLatestMarkIsAtomicWithTrophyAndIncompleteArchiveHasNoAward() throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

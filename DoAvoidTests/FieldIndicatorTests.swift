@@ -59,7 +59,7 @@ final class FieldIndicatorTests: XCTestCase {
         XCTAssertEqual(indicator(avoiding), .provisionalAvoid)
         XCTAssertEqual(indicator(avoiding, completed: true), .complete)
         XCTAssertFalse(indicator(avoiding, completed: true).showsSymbol)
-        XCTAssertTrue(indicator(avoiding, completed: true).accessibilityValue.contains("awaiting acknowledgment"))
+        XCTAssertTrue(indicator(avoiding, completed: true).accessibilityValue.contains("awaiting your choice"))
     }
 
     func testLevelLabelsFollowAllActiveThresholdsAndAwardedCompletion() {
@@ -91,7 +91,6 @@ final class FieldIndicatorTests: XCTestCase {
         XCTAssertTrue(settings.showsTypeLabels)
         XCTAssertTrue(settings.showsClocks)
         XCTAssertTrue(settings.showsProvisional)
-        XCTAssertTrue(settings.showsPrevious)
         XCTAssertTrue(settings.showsHelp)
         settings.showsHelp = false
         XCTAssertFalse(FieldIndicatorSettings(store: defaults).showsHelp)
@@ -111,9 +110,6 @@ final class FieldIndicatorTests: XCTestCase {
 
         settings.showsProvisional = false
         XCTAssertFalse(FieldIndicatorSettings(store: defaults).showsProvisional)
-        XCTAssertTrue(FieldIndicatorSettings(store: defaults).showsPrevious)
-        settings.showsPrevious = false
-        XCTAssertFalse(FieldIndicatorSettings(store: defaults).showsPrevious)
         XCTAssertTrue(FieldIndicatorSettings(store: defaults).showsTypeLabels)
     }
 

@@ -14,14 +14,29 @@ struct ItemDetailsView: View {
         if let item = store.items.first(where: { $0.id == itemID }) {
             let projection = item.projection(on: store.today)
             Form {
+                if projection.completed && !item.isRetired {
+                    Section {
+                        Button("Established — Move on") {
+                            if store.acknowledgeCompletion(for: itemID, continuing: false) { dismiss() }
+                        }
+                        .font(.body.weight(.semibold))
+                        Button("Keep practicing") {
+                            if store.acknowledgeCompletion(for: itemID, continuing: true) { dismiss() }
+                        }
+                    } header: {
+                        Text("Practice established")
+                    } footer: {
+                        Text("You established this behavior. Move it to the archive with its history, or start another 30-day cycle tomorrow.")
+                    }
+                } else if item.isRetired && projection.completed {
+                    Section {
+                        Button("Practice again") { showsReactivation = true }
+                    }
+                }
                 Section {
                     LabeledContent("Type", value: item.kind == .doItem ? "DO" : "AVOID")
-                    LabeledContent("State", value: projection.completed ? "Level 7 · Complete" : "Level \(projection.level)")
+                    LabeledContent("State", value: projection.completed ? "Level 7 · Established" : "Level \(projection.level)")
                     LabeledContent("Cycle length", value: "\(projection.target.rawValue) days")
-                    LabeledContent("Completed cycles", value: "\(item.trophyCount)")
-                    if item.trophyCount > 0 {
-                        trophyCollection(TrophyDisplay(completedCycles: item.trophyCount))
-                    }
                     if store.today < item.lifecycle.start {
                         Text("Your next cycle starts \(item.lifecycle.start.formatted()).")
                             .foregroundStyle(.secondary)
@@ -35,11 +50,13 @@ struct ItemDetailsView: View {
                         Label(projection.position.recovering ? "Recovery is accelerating" : "Recovery available",
                               systemImage: "arrow.up.right")
                     }
-                    if let earned = item.lifecycle.trophy?.earnedOn {
-                        Label("Trophy earned \(earned.formatted())", systemImage: "trophy.fill")
+                    if item.isRetired {
+                        if let archived = item.lifecycle.closedOn {
+                            LabeledContent("Archived on", value: archived.formatted())
+                        } else {
+                            Label("Archived", systemImage: "archivebox")
+                        }
                     }
-                    if item.isRetired { Label("Archived", systemImage: "archivebox") }
-
                 }
                 Section("Activity") {
                     Button("View and edit daily history") { showsHistory = true }
@@ -51,7 +68,7 @@ struct ItemDetailsView: View {
                             Label("Review avoidance dates", systemImage: "circle.dotted")
                         }
                         if projection.provisionalDays > 0 {
-                            Text("\(projection.provisionalDays) provisional \(projection.provisionalDays == 1 ? "day" : "days") in this attempt. Confirmed days can earn a trophy.")
+                            Text("\(projection.provisionalDays) provisional \(projection.provisionalDays == 1 ? "day" : "days") in this attempt. Confirm earlier dates to finish this cycle.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -61,32 +78,26 @@ struct ItemDetailsView: View {
                         FieldReadingGuide()
                     }
                 }
-                Section {
-                    if item.isRetired {
-                        if item.lifecycle.trophy == nil {
+                Section("Practice history") {
+                    LabeledContent("Completed cycles", value: "\(item.trophyCount)")
+                    if item.trophyCount > 0 {
+                        trophyCollection(TrophyDisplay(completedCycles: item.trophyCount))
+                    }
+                    if let earned = item.lifecycle.trophy?.earnedOn {
+                        LabeledContent("Established on", value: earned.formatted())
+                    }
+                }
+                if !projection.completed {
+                    Section {
+                        if item.isRetired {
                             Button("Restore archived item") {
                                 if store.setArchived(false, for: itemID) { dismiss() }
                             }
                         } else {
-                            Button("Reactivate for a new cycle") {
-                                showsReactivation = true
+                            Button("Archive this attempt") {
+                                if store.setArchived(true, for: itemID) { dismiss() }
                             }
                         }
-                    } else if projection.completed {
-                        Button("Continue with a new cycle") {
-                            if store.acknowledgeCompletion(for: itemID, continuing: true) { dismiss() }
-                        }
-                        Button("Stop and archive") {
-                            if store.acknowledgeCompletion(for: itemID, continuing: false) { dismiss() }
-                        }
-                    } else {
-                        Button("Archive this attempt") {
-                            if store.setArchived(true, for: itemID) { dismiss() }
-                        }
-                    }
-                } footer: {
-                    if projection.completed && !item.isRetired {
-                        Text("Your trophy and activity stay with this item. If you continue, the next 30-day cycle starts tomorrow.")
                     }
                 }
             }
@@ -108,10 +119,10 @@ struct ItemDetailsView: View {
                                 dismiss()
                             }
                         }
-                        Text("Previous history and trophies stay with the item. The new attempt starts with zero progress.")
+                        Text("A fresh 30-day cycle starts at Level 1. Your previous practice stays in history.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    .navigationTitle("Reactivate")
+                    .navigationTitle("Practice again")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
@@ -148,7 +159,7 @@ struct FieldReadingGuide: View {
         (text: "The clock estimates successful days to the next level. Its ring shows progress within this level.", icon: "circle"),
         (text: "A dotted circle marks provisional avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
         (text: "Setbacks can lower the level. Success speeds up recovery until the previous best is reached.", icon: "arrow.up.right"),
-        (text: "The trophy by the clock marks a cycle awaiting your choice. The trophies below the title show your collection from previous cycles.", icon: "trophy"),
+        (text: "Gold means a behavior is established. Tap it to move on or keep practicing.", icon: "checkmark.circle"),
         (text: "Archived items stay in history and leave the active Field.", icon: "archivebox"),
     ]
 
@@ -322,7 +333,7 @@ struct ItemArchiveView: View {
         List {
             let archived = store.items.filter(\.isRetired)
             if archived.isEmpty {
-                Text("Archived items and their trophies appear here.").foregroundStyle(.secondary)
+                Text("Archived behaviors and their practice history appear here.").foregroundStyle(.secondary)
             }
             ForEach(archived) { item in
                 NavigationLink {
@@ -330,11 +341,11 @@ struct ItemArchiveView: View {
                 } label: {
                     HStack {
                         let complete = item.lifecycle.trophy != nil
-                        Image(systemName: complete ? "trophy.fill" : "archivebox")
+                        Image(systemName: complete ? "checkmark.circle.fill" : "archivebox")
                             .foregroundStyle(complete ? ProgressionSkin.fill(for: item.kind, level: 7) : .secondary)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title)
-                            Text(complete ? "Completed · Trophy retained" : "Archived attempt")
+                            Text(complete ? "Established" : "Archived attempt")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -343,5 +354,41 @@ struct ItemArchiveView: View {
         }
         .navigationTitle("Archive")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A ring distinguishes silver. Gold adds a sparkle to the ring and cup.
+private struct TrophyEmblem: View {
+    let tier: TrophyTier
+
+    private var metal: Color {
+        switch tier {
+        case .yellow: return Color(red: 0.98, green: 0.81, blue: 0.26)
+        case .silver: return Color(red: 0.86, green: 0.91, blue: 0.96)
+        case .gold: return Color(red: 1, green: 0.66, blue: 0.19)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3).fill(Color(white: 0.18))
+            if tier != .yellow {
+                Circle().strokeBorder(metal.opacity(0.85), lineWidth: 0.7).padding(1.4)
+            }
+            Image(systemName: "trophy.fill")
+                .resizable()
+                .scaledToFit()
+                .padding(tier == .yellow ? 3 : 4.4)
+            if tier == .gold {
+                Image(systemName: "sparkle")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
+        }
+        .foregroundStyle(metal)
+        .frame(width: 17, height: 16)
+        .accessibilityHidden(true)
     }
 }
