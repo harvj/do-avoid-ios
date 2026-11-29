@@ -91,7 +91,7 @@ final class HistoryInteractionTests: XCTestCase {
             let date = String(tile.label.split(separator: ",", maxSplits: 1)[1].dropFirst())
             tile.coordinate(withNormalizedOffset: CGVector(dx: edge, dy: 0.5))
                 .withOffset(CGVector(dx: direction * gap / 4, dy: 0)).press(forDuration: 1.5)
-            let dialog = app.sheets.firstMatch
+            let dialog = app.descendants(matching: .any)["item.context.panel"].firstMatch
             XCTAssertTrue(dialog.waitForExistence(timeout: 5))
             XCTAssertTrue(dialog.staticTexts.matching(NSPredicate(
                 format: "label CONTAINS %@", date
@@ -143,6 +143,13 @@ final class HistoryInteractionTests: XCTestCase {
         XCTAssertTrue(today.isHittable)
         let width = today.frame.width
         attach("Default zoom", app)
+        let zoomIn = app.buttons["Zoom in"]
+        let zoomOut = app.buttons["Zoom out"]
+        for _ in 0..<3 { zoomIn.tap() }
+        XCTAssertEqual(zoomIn.value as? String, "175 percent")
+        attach("175 percent zoom", app)
+        for _ in 0..<3 { zoomOut.tap() }
+        XCTAssertEqual(zoomIn.value as? String, "100 percent")
         today.tap()
         XCTAssertTrue(app.buttons["Mark completed"].waitForExistence(timeout: 5))
         attach("Today DO editor", app)
@@ -151,20 +158,27 @@ final class HistoryInteractionTests: XCTestCase {
         let pinchAnchor = editable("Evening sketch", daysAgo: 8, app: app)
         let anchorX = pinchAnchor.frame.midX
         calendar.pinch(withScale: 2, velocity: 1)
-        let zoomIn = app.buttons["Zoom in"]
         XCTAssertTrue(pinchAnchor.isHittable)
         XCTAssertGreaterThan(pinchAnchor.frame.width, width * 1.15)
         XCTAssertEqual(pinchAnchor.frame.midX, anchorX, accuracy: 85)
         for _ in 0..<2 where zoomIn.isEnabled { calendar.pinch(withScale: 2, velocity: 1) }
         XCTAssertFalse(zoomIn.isEnabled)
+        XCTAssertEqual(zoomIn.value as? String, "250 percent")
         XCTAssertFalse(app.buttons["Mark completed"].exists)
         attach("Maximum zoom with draft", app)
+        calendar.swipeDown()
+        let topRow = app.staticTexts["Daily reading"]
+        XCTAssertTrue(topRow.isHittable)
+        let rowY = topRow.frame.midY
+        calendar.swipeUp()
+        XCTAssertTrue(!topRow.isHittable || topRow.frame.midY < rowY)
+        XCTAssertFalse(app.buttons["Mark completed"].exists)
 
         let picker = app.segmentedControls["history.type"]
         picker.buttons["AVOIDs"].tap()
         let avoid = editable("Late caffeine", daysAgo: 0, app: app)
         // The date rail is shared and a right-edge tap remains available after navigating back to Today.
-        if !avoid.isHittable { calendar.swipeLeft() }
+        for _ in 0..<4 where !avoid.isHittable { calendar.swipeLeft() }
         avoid.tap()
         XCTAssertTrue(app.buttons["Record violation"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Confirm avoidance"].exists)
@@ -183,9 +197,9 @@ final class HistoryInteractionTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
         XCTAssertFalse(zoomIn.isEnabled)
-        let zoomOut = app.buttons["Zoom out"]
-        for _ in 0..<3 where zoomOut.isEnabled { calendar.pinch(withScale: 0.35, velocity: -1) }
+        for _ in 0..<5 where zoomOut.isEnabled { calendar.pinch(withScale: 0.35, velocity: -1) }
         XCTAssertFalse(zoomOut.isEnabled)
+        XCTAssertEqual(zoomOut.value as? String, "75 percent")
         XCTAssertFalse(app.buttons["Record violation"].exists)
         attach("Minimum zoom with draft", app)
         picker.buttons["DOs"].tap()
@@ -231,6 +245,43 @@ final class HistoryInteractionTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Avoid review"].isHittable)
             attach("Palette AVOID \(page)", app)
         }
+    }
+
+    @MainActor
+    func testPortraitContextualSurfacesAndArchiveConfirmation() throws {
+        let app = try launch(appearance: "Flat")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let doFilter = app.buttons["field.filter.DOs"]
+        XCTAssertTrue(doFilter.waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add New")).firstMatch.tap()
+        XCTAssertTrue(app.textFields["Do what?"].waitForExistence(timeout: 5))
+        attach("New DO theme", app)
+        app.buttons["AVOID"].tap()
+        XCTAssertTrue(app.textFields["Avoid what?"].exists)
+        attach("New AVOID theme", app)
+        app.buttons["Close"].tap()
+
+        doFilter.tap()
+        app.buttons["Details for Daily reading"].tap()
+        XCTAssertTrue(app.buttons["View and edit daily history"].waitForExistence(timeout: 5))
+        attach("DO details theme", app)
+        app.buttons["Done"].tap()
+
+        app.buttons["field.filter.AVOIDs"].tap()
+        app.buttons["Details for Late caffeine"].tap()
+        XCTAssertTrue(app.buttons["View and edit daily history"].waitForExistence(timeout: 5))
+        attach("AVOID details theme", app)
+        let archive = app.buttons["Archive this attempt"]
+        if !archive.isHittable { app.swipeUp() }
+        XCTAssertTrue(archive.isHittable)
+        archive.tap()
+        let panel = app.descendants(matching: .any)["item.context.panel"].firstMatch
+        XCTAssertTrue(panel.buttons["Archive"].waitForExistence(timeout: 5))
+        attach("Archive confirmation theme", app)
+        panel.buttons["Cancel"].tap()
+        XCTAssertFalse(panel.exists)
+        XCTAssertTrue(archive.exists)
     }
 
     @MainActor

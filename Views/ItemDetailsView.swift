@@ -7,12 +7,15 @@ struct ItemDetailsView: View {
     @State private var showsHistory = false
     @State private var showsReconciliation = false
     @State private var showsReactivation = false
+    @State private var showsArchiveConfirmation = false
     @State private var guideExpanded = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if let item = store.items.first(where: { $0.id == itemID }) {
             let projection = item.projection(on: store.today)
+            let theme = ItemPresentationTheme(kind: item.kind, colorScheme: colorScheme)
             Form {
                 if projection.completed && !item.isRetired {
                     Section {
@@ -20,6 +23,7 @@ struct ItemDetailsView: View {
                             if store.acknowledgeCompletion(for: itemID, continuing: false) { dismiss() }
                         }
                         .font(.body.weight(.semibold))
+                        .listRowBackground(theme.surface)
                         Button("Keep practicing") {
                             if store.acknowledgeCompletion(for: itemID, continuing: true) { dismiss() }
                         }
@@ -34,7 +38,10 @@ struct ItemDetailsView: View {
                     }
                 }
                 Section {
-                    LabeledContent("Type", value: item.kind == .doItem ? "DO" : "AVOID")
+                    LabeledContent("Type") {
+                        Text(item.kind == .doItem ? "DO" : "AVOID").foregroundStyle(theme.ink)
+                    }
+                    .listRowBackground(theme.surface)
                     LabeledContent("State", value: projection.completed ? "Level 7 · Established" : "Level \(projection.level)")
                     LabeledContent("Cycle length", value: "\(projection.target.rawValue) days")
                     if store.today < item.lifecycle.start {
@@ -95,15 +102,31 @@ struct ItemDetailsView: View {
                                 if store.setArchived(false, for: itemID) { dismiss() }
                             }
                         } else {
-                            Button("Archive this attempt") {
-                                if store.setArchived(true, for: itemID) { dismiss() }
+                            Button("Archive this attempt") { showsArchiveConfirmation = true }
+                        }
+                    }
+                }
+            }
+            .tint(theme.ink)
+            .accessibilityHidden(showsArchiveConfirmation)
+            .overlay {
+                if showsArchiveConfirmation {
+                    ItemContextPanel(kind: item.kind, title: item.title, subtitle: nil,
+                                     message: "Archive this attempt and keep its daily history.",
+                                     onDismiss: { showsArchiveConfirmation = false }) {
+                        Button("Archive") {
+                            if store.setArchived(true, for: itemID) {
+                                showsArchiveConfirmation = false
+                                dismiss()
                             }
                         }
+                        Button("Cancel") { showsArchiveConfirmation = false }
                     }
                 }
             }
             .navigationTitle(item.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { ItemContextTitle(title: item.title, kind: item.kind) } }
             .navigationDestination(isPresented: $showsHistory) {
                 ItemHistoryView(store: store, itemID: itemID,
                                 initialCycle: store.today < item.lifecycle.start ? item.pastLifecycles.indices.last : nil)
@@ -122,12 +145,15 @@ struct ItemDetailsView: View {
                         }
                         Text("A fresh 30-day cycle starts at Level 1. Your previous practice stays in history.")
                             .font(.footnote).foregroundStyle(.secondary)
+                            .listRowBackground(theme.surface)
                     }
+                    .tint(theme.ink)
                     .navigationTitle("Practice again")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        ToolbarItem(placement: .principal) { ItemContextTitle(title: "Practice again", kind: item.kind) }
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { showsReactivation = false }
+                            Button("Cancel") { showsReactivation = false }.tint(theme.ink)
                         }
                     }
                 }
@@ -183,6 +209,8 @@ struct ItemHistoryView: View {
     @State private var attempt: Int?
     @State private var page = 0
     @State private var showsReconciliation = false
+    @State private var selectedDay: CivilDay?
+    @Environment(\.colorScheme) private var colorScheme
 
     init(store: DoAvoidStore, itemID: UUID, initialCycle: Int?) {
         self.store = store
@@ -193,6 +221,7 @@ struct ItemHistoryView: View {
     var body: some View {
         if let item = store.items.first(where: { $0.id == itemID }),
            let bounds = store.dates(for: item, attempt: attempt) {
+            let theme = ItemPresentationTheme(kind: item.kind, colorScheme: colorScheme)
             let previous = attempt.map { item.pastLifecycles[$0] }
             let metadata = previous?.lifecycle ?? item.lifecycle
             let entries = previous.map { Dictionary(uniqueKeysWithValues: $0.entries.map { ($0.day, $0) }) } ?? item.entries
@@ -233,8 +262,16 @@ struct ItemHistoryView: View {
                     .buttonStyle(.borderless)
                 }
             }
+            .tint(theme.ink)
+            .accessibilityHidden(selectedDay != nil)
+            .overlay {
+                if let day = selectedDay {
+                    dayEditor(day, item: item, entry: entries[day])
+                }
+            }
             .navigationTitle("Activity history")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { ItemContextTitle(title: "Activity history", kind: item.kind) } }
             .onChange(of: attempt) { _ in page = 0 }
             .onChange(of: bounds) { _ in page = 0 }
             .sheet(isPresented: $showsReconciliation) {
@@ -247,10 +284,36 @@ struct ItemHistoryView: View {
         let current = day == store.today
         let title = day.formatted()
         let editable = attempt == nil && item.canEditHistory(on: day, today: store.today)
-        let state: DailyOutcome = entry?.isMarked == true
-            ? (item.kind == .doItem ? .successful : .unsuccessful)
-            : item.kind == .doItem ? .pending : entry?.avoidConfirmed == true ? .successful : .provisional
-        return Menu {
+        let state = HistoryDraft.recordedOutcome(kind: item.kind, entry: entry)
+        let row = VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(label(state, kind: item.kind, current: current)).foregroundStyle(.secondary)
+                if editable {
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                        .foregroundStyle(ItemPresentationTheme(kind: item.kind, colorScheme: colorScheme).ink)
+                }
+            }
+            if let note = entry?.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            if let count = entry?.count { Text("Count: \(count)").font(.footnote).foregroundStyle(.secondary) }
+        }
+        return Group {
+            if editable {
+                Button { selectedDay = day } label: { row }
+                    .buttonStyle(.plain)
+            } else {
+                row
+            }
+        }
+    }
+
+    private func dayEditor(_ day: CivilDay, item: DoAvoidItem, entry: DayEntry?) -> some View {
+        let current = day == store.today
+        let state = HistoryDraft.recordedOutcome(kind: item.kind, entry: entry)
+        return ItemContextPanel(kind: item.kind, title: item.title, subtitle: day.formatted(),
+                                message: label(state, kind: item.kind, current: current),
+                                onDismiss: { selectedDay = nil }) {
             if item.kind == .doItem {
                 outcomeButton("Completed", outcome: .successful, day: day)
                 outcomeButton("Unmarked", outcome: .unsuccessful, day: day)
@@ -259,24 +322,16 @@ struct ItemHistoryView: View {
                 outcomeButton("Record violation", outcome: .unsuccessful, day: day)
                 outcomeButton(current ? "Clear violation" : "Set to provisional", outcome: .provisional, day: day)
             }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(title)
-                    Spacer()
-                    Text(label(state, kind: item.kind, current: current)).foregroundStyle(.secondary)
-                    if editable { Image(systemName: "chevron.up.chevron.down").font(.caption2) }
-                }
-                if let note = entry?.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
-                if let count = entry?.count { Text("Count: \(count)").font(.footnote).foregroundStyle(.secondary) }
-            }
-            .foregroundStyle(.primary)
+            Button("Cancel") { selectedDay = nil }
         }
-        .disabled(!editable)
     }
 
     private func label(_ outcome: DailyOutcome, kind: DoAvoidKind, current: Bool) -> String {
-        if kind == .doItem { return outcome == .successful ? "Completed" : current ? "Pending" : "Unmarked" }
+        if kind == .doItem {
+            if outcome == .successful { return "Completed" }
+            if outcome == .unsuccessful { return "Not completed" }
+            return current ? "Pending" : "Unmarked"
+        }
         switch outcome {
         case .successful: return "Confirmed"
         case .unsuccessful: return "Violation"
@@ -285,7 +340,10 @@ struct ItemHistoryView: View {
     }
 
     private func outcomeButton(_ title: String, outcome: DailyOutcome, day: CivilDay) -> some View {
-        Button(title) { store.record(outcome, for: itemID, on: day, attempt: attempt) }
+        Button(title) {
+            store.record(outcome, for: itemID, on: day, attempt: attempt)
+            selectedDay = nil
+        }
     }
 }
 
@@ -295,12 +353,14 @@ struct AvoidReconciliationView: View {
     let attempt: Int?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var first: Date?
     @State private var last: Date?
 
     var body: some View {
         if let item = store.items.first(where: { $0.id == itemID }),
            let bounds = store.dates(for: item, attempt: attempt), bounds.lowerBound < store.today {
+            let theme = ItemPresentationTheme(kind: item.kind, colorScheme: colorScheme)
             let earliest = bounds.lowerBound.utcDate
             let latest = min(bounds.upperBound, store.today.advanced(by: -1)).utcDate
             let start = min(max(earliest, first ?? earliest), latest)
@@ -319,12 +379,15 @@ struct AvoidReconciliationView: View {
                         from: CivilDay(containing: start, in: CivilDay.utc),
                         through: CivilDay(containing: end, in: CivilDay.utc), attempt: attempt) { dismiss() }
                 }
+                .listRowBackground(theme.surface)
             }
+            .tint(theme.ink)
             .environment(\.timeZone, CivilDay.utc)
             .navigationTitle("Review avoidance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .principal) { ItemContextTitle(title: "Review avoidance", kind: item.kind) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(theme.ink) }
             }
         }
     }

@@ -16,6 +16,7 @@ enum AppMode {
 }
 
 struct ContentView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var store: DoAvoidStore
@@ -115,7 +116,7 @@ struct ContentView: View {
             NavigationStack {
                 ItemDetailsView(store: store, itemID: item.id)
                     .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { details = nil } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { details = nil }.tint(ItemPresentationTheme(kind: item.kind, colorScheme: colorScheme).ink) }
                     }
             }
         }

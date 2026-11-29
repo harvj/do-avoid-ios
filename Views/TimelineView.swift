@@ -31,6 +31,8 @@ struct TimelineView: View {
     @ScaledMetric(relativeTo: .caption) private var scaledNameWidth = 106.0
 
     private let tileGap: CGFloat = 3
+    private let minimumZoom = 0.75
+    private let maximumZoom = 2.5
 
     private var cellWidth: CGFloat { max(44, scaledCellWidth) * zoom }
     private var rowHeight: CGFloat { max(44, scaledCellWidth * 0.88) * zoom }
@@ -59,27 +61,11 @@ struct TimelineView: View {
         .onChange(of: store.items) { _ in rebuildRows() }
         .onChange(of: store.today) { _ in rebuildRows() }
         .onChange(of: drafts) { _ in rebuildRows() }
-        .confirmationDialog(editingTitle, isPresented: Binding(
-            get: { editing != nil },
-            set: { if !$0 { editing = nil } }
-        ), titleVisibility: .visible, presenting: editing) { date in
-            if let item = store.items.first(where: { $0.id == date.item }),
-               item.canEditHistory(on: date.day, today: store.today) {
-                let stored = HistoryDraft.recordedOutcome(kind: item.kind, entry: item.entries[date.day])
-                ForEach(HistoryDraft.choices(kind: item.kind, day: date.day, today: store.today), id: \.self) { outcome in
-                    if outcome != stored && drafts[date]?.outcome != outcome {
-                        Button(dateOutcomeLabel(outcome, kind: item.kind)) { stage(date, as: outcome) }
-                    }
-                }
-                if drafts[date] != nil {
-                    Button("Remove pending change") { updateDraft(nil, at: date) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } else {
-                Button("Done") {}
+        .accessibilityHidden(editing != nil)
+        .overlay {
+            if let date = editing, let item = items.first(where: { $0.id == date.item }) {
+                editor(for: date, item: item)
             }
-        } message: { date in
-            Text(inspection(for: date))
         }
         .sheet(isPresented: $showsDrafts) {
             NavigationStack {
@@ -97,6 +83,46 @@ struct TimelineView: View {
                 .toolbar { Button("Done") { showsDrafts = false } }
             }
         }
+    }
+
+    private func editor(for date: HistoryDate, item: DoAvoidItem) -> some View {
+        let editable = item.canEditHistory(on: date.day, today: store.today)
+        let stored = HistoryDraft.recordedOutcome(kind: item.kind, entry: item.entries[date.day])
+        let choices = HistoryDraft.choices(kind: item.kind, day: date.day, today: store.today)
+            .filter { $0 != stored && $0 != drafts[date]?.outcome }
+
+        return ItemContextPanel(kind: item.kind, title: item.title, subtitle: date.day.formatted(),
+                                message: inspection(for: date), onDismiss: { editing = nil }) {
+            if editable {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        editorActions(choices, for: date, kind: item.kind)
+                    }
+                    VStack(spacing: 4) {
+                        editorActions(choices, for: date, kind: item.kind)
+                    }
+                }
+            } else {
+                Button("Done") { editing = nil }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func editorActions(_ choices: [DailyOutcome], for date: HistoryDate, kind: DoAvoidKind) -> some View {
+        ForEach(choices, id: \.self) { outcome in
+            Button(dateOutcomeLabel(outcome, kind: kind)) {
+                stage(date, as: outcome)
+                editing = nil
+            }
+        }
+        if drafts[date] != nil {
+            Button("Remove pending change") {
+                updateDraft(nil, at: date)
+                editing = nil
+            }
+        }
+        Button("Cancel") { editing = nil }
     }
 
     private var legend: some View {
@@ -134,8 +160,8 @@ struct TimelineView: View {
             .frame(maxWidth: 225)
             .accessibilityIdentifier("history.type")
             Spacer(minLength: 4)
-            zoomControl("Zoom out", symbol: "minus.magnifyingglass", factor: 1 / 1.25, disabled: zoom <= 0.75)
-            zoomControl("Zoom in", symbol: "plus.magnifyingglass", factor: 1.25, disabled: zoom >= 1.75)
+            zoomControl("Zoom out", symbol: "minus.magnifyingglass", direction: -1, disabled: zoom <= minimumZoom)
+            zoomControl("Zoom in", symbol: "plus.magnifyingglass", direction: 1, disabled: zoom >= maximumZoom)
             Button {
                 showsLegend.toggle()
             } label: {
@@ -343,11 +369,6 @@ struct TimelineView: View {
         })
     }
 
-    private var editingTitle: String {
-        guard let editing, let item = store.items.first(where: { $0.id == editing.item }) else { return "Reconcile day" }
-        return "\(item.title) · \(editing.day.formatted())"
-    }
-
     private func inspection(for date: HistoryDate) -> String {
         guard let item = store.items.first(where: { $0.id == date.item }) else { return "" }
         let status = item.historyCycleStatus(on: date.day, today: store.today)
@@ -382,11 +403,13 @@ struct TimelineView: View {
         }
     }
 
-    private func zoomControl(_ label: String, symbol: String, factor: Double, disabled: Bool) -> some View {
+    private func zoomControl(_ label: String, symbol: String, direction: Double, disabled: Bool) -> some View {
         Button {
             let focus = CGPoint(x: (nameWidth + viewportSize.width) / 2,
                                 y: (headerHeight + viewportSize.height) / 2)
-            setZoom(zoom * factor, from: zoom, position: offset, initialFocus: focus, focus: focus)
+            let steps = zoom * 4
+            let target = direction > 0 ? floor(steps) + 1 : ceil(steps) - 1
+            setZoom(target / 4, from: zoom, position: offset, initialFocus: focus, focus: focus)
         } label: {
             Image(systemName: symbol).frame(minWidth: 44, minHeight: 44)
         }
@@ -414,7 +437,7 @@ struct TimelineView: View {
     }
 
     private func setZoom(_ proposed: Double, from initial: Double, position: CGPoint, initialFocus: CGPoint, focus: CGPoint) {
-        let newZoom = min(1.75, max(0.75, proposed))
+        let newZoom = min(maximumZoom, max(minimumZoom, proposed))
         let target = CGPoint(
             x: max(0, (position.x + initialFocus.x - nameWidth) * newZoom / initial - focus.x + nameWidth),
             y: max(0, (position.y + initialFocus.y - headerHeight) * newZoom / initial - focus.y + headerHeight)
