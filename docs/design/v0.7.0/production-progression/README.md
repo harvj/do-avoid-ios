@@ -1,5 +1,7 @@
 # v0.7.0 production progression and scheduling
 
+This captures the initial production candidate. The [historical timing and retirement correction](../historical-timing/README.md) supersedes its history and automatic-retirement behavior.
+
 New cycles use scheduled opportunities. Daily is the default. Every other day and Weekly repeat from the cycle start, and Custom weekdays begins on the first selected weekday on or after that start. The New Item form displays the first date before creation. Changing a schedule from item details starts a new cycle and retains the old schedule with its history. Resume keeps the schedule and resets position, recovery, and failure runs.
 
 ## Palette comparison
