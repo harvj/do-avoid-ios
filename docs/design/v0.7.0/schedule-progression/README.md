@@ -41,11 +41,13 @@ Use continuous position `p`, per-cycle confirmed high-water mark `h`, and ideal 
 
 **Regression.** Freeze the pre-setback position `s` on the first confirmed failure in a run. Use the continuous horizon `H = 4 + 2s/G`. On the `k`th consecutive confirmed failure set `p = s × [1 − min(1, k/H)²]`. Before the floor, successive losses grow with the differences of consecutive squares. The final loss is clipped to zero. At equivalent relative progress, the same fraction is lost after the same number of misses across schedules. The two-opportunity resilience span gives higher positions more resistance.
 
-**L0 warning and retirement.** The prototype uses the existing milestone mapping, so any confirmed position below 1 displays L0. Once `h ≥ 1`, a failure that enters L0 arms the warning and leaves the cycle open. A failure whose pre-opportunity state is already in that warning closes the cycle on that failure's civil date. Before the first confirmed success, `h = 0` and repeated failures never arm retirement. A confirmed success at L0 restores at least L1, including from exact zero. Retirement awards nothing and freezes the cycle. Archive remains an explicit independent closure. Unscheduled days have no effect on either run or the retirement warning.
+**Retirement.** A finalized failure retires the practice if its visible level was L0 immediately before that opportunity. This includes new items, resumed items, and fractional progress below L1. A failure that drops the practice from L1 or higher into L0 leaves it active. The same rule retires it if its next finalized outcome is another miss while still at L0. There is no prior-success test or armed state. The closing date is the missed opportunity's civil date. Retirement awards nothing, preserves history, and leaves the item available to Resume.
+
+**Tomorrow indicator.** Show the warning only for active L0 practices whose next scheduled opportunity is tomorrow. An unfinished opportunity today takes precedence. Use a small neutral SF Symbol with an accessibility explanation, in a reserved area that leaves title, color, and controls in place. The Dev Lab shows the warning in the civil-day trace. The production Field needs the versioned schedule calendar before it can provide this indicator.
 
 **Recovery.** On a confirmed success with gap `d = h − p > 0`, add `min(d, max(1, d/2))`. This recovers half the lost position while the gap is large, then uses the ordinary one-unit rate until the remainder fits inside a single success. When the previous high-water mark is reached, the next success earns one unit of new progress up to `G`. Recovery never overshoots the previous peak or adds new progress on the opportunity that reaches it. Failures reset recovery-run length. Keep the historical peak even at exact zero. The Lab's next success at zero can therefore recover faster than a restarted cycle can.
 
-**AVOID evidence.** Confirmed avoidance is a success and a recorded violation is a failure. Today's provisional and older unconfirmed opportunities change neither authoritative progress, failure or recovery momentum, nor retirement. The dashed trace is a counterfactual that treats older unconfirmed evidence as successful. Only the confirmed trace can establish or retire a practice. Reconciliation replays outcomes in civil-date order. The default report observes 365 days and leaves any undecided cycle open.
+**AVOID evidence.** Confirmed avoidance is a success. A recorded violation can trigger automatic retirement only once its scheduled civil date is final. A still-open DO day likewise cannot trigger retirement. Today's provisional and older unconfirmed opportunities change neither authoritative progress, failure or recovery momentum, nor retirement. The dashed trace is a counterfactual that treats older unconfirmed evidence as successful. Only the confirmed trace can establish or retire a practice. Reconciliation replays outcomes in civil-date order. The default report observes 365 days and leaves any undecided cycle open.
 
 **Restart.** A retired behavior remains available for restart. It keeps the same identity and evidence, opens a fresh cycle at L0, and resets the peak and both runs. The experiment restarts 14 civil days after retirement, beginning eligible practice on the next civil day and anchoring alternate-day schedules there. The waiting period is specific to the fixture. The prior cycle remains closed and read-only.
 
@@ -61,7 +63,7 @@ For enrollment on January 1, 2025, the first and last perfect opportunities are 
 
 ## Simulation findings
 
-[Recovery from zero](lab.png) · [Retirement](lab-retirement.png) · [Restart](lab-restart.png) · [All trajectories and parameter comparisons](simulation-results.md) · [Civil-day evidence](day-by-day.csv)
+[Recovery from zero](lab.png) · [Retirement](lab-retirement.png) · [Tomorrow warning](lab-tomorrow-warning.png) · [Restart](lab-restart.png) · [All trajectories and parameter comparisons](simulation-results.md) · [Civil-day evidence](day-by-day.csv)
 
 The table gives settled scheduled opportunities from enrollment and inclusive calendar days at the endpoint. Restart counts both cycles and excludes the inactive interval from the opportunity count.
 
@@ -76,7 +78,7 @@ The mid-cycle regression sequence leaves **96%, 84%, 64%, 36%, then 0%** of the 
 
 Recovery from exact zero at the half-goal peak takes four weekly, five MWF, and five daily successes. The first gains are 3, 4.5, and 7.5 units respectively. The comparison also measures one-third and two-thirds of the gap. Half restored the peak more quickly across all three schedules than one-third while preserving more than three recovery opportunities in the shorter schedules. The tempo is proportional in opportunities. Weekly practice naturally takes longer in calendar time.
 
-Initial L0 remains open after 730 days of all failures. The alternating fixture repeatedly drops below L1 before recovering with each next success. Unconfirmed AVOID evidence never advances the authoritative position. No scenario establishes merely by consuming the ideal opportunity count.
+Initial L0 retires on the first finalized miss across all eight schedules, as does a fresh cycle after Resume. An unconfirmed AVOID at L0 remains open through all unresolved opportunities. The alternating fixture repeatedly drops below L1 before recovering with each next success. Unconfirmed AVOID evidence never advances the authoritative position. No scenario establishes merely by consuming the ideal opportunity count.
 
 ## Migration proposal
 
@@ -84,12 +86,9 @@ Keep storage v4 and production progression untouched during calibration. For imp
 
 Persist retirement as an explicit closure reason and date alongside the cycle boundary, using the production archive transition as the starting point. Commit the closure and effective evidence in one save. A second replay, restore, or launch must not create a second closure. Preserve the failure that triggered retirement, including its civil date. Correction APIs must validate against the stored boundary and reject writes to retired cycles, even when a hypothetical replay would otherwise reopen them. Restart must be a distinct transition on the same item identifier, with new anchored schedule metadata and no inherited recovery. Verify restoration from both old and new backup formats before enabling runtime writes.
 
-## Decisions before production
+## Production integration
 
-1. **Fractional L0.** The visible level rule warns after even a small loss from the first success. From that peak, two consecutive failures retire on all schedules. Requiring exact zero would make L0 visually ambiguous unless the app introduced a distinct warning state or changed its level mapping. The experiment uses visible L0 and exposes this consequence in the calibration.
-2. **Unconfirmed AVOID before retirement.** Confirm whether to defer committing an irreversible retirement while older unresolved opportunities could change the outcome through replay. If retirement is deferred, the UI needs a way to reconcile the evidence or deliberately close the item. The Lab applies the prototype confirmed-only rule without persisting any lifecycle state.
-3. **Corrections that newly trigger retirement.** Decide whether Save should ask the owner to confirm a retirement when a correction produces it in preview. Once committed, the cycle is read-only.
-4. **Restart boundary.** The prototype uses the next civil day. Confirm whether an explicit restart long after retirement may instead include the current civil day if scheduled.
+Derive retirement through the same date-ordered replay used for projection. Run closure processing after day finalization on launch or foreground, and when a saved correction changes an open cycle. Use the stored closure as the idempotency boundary and stop replay at the first qualifying finalized miss. Keep normal AVOID confirmation rules. An unresolved date is neither confirmed success nor a violation. Keep the existing next-civil-day Resume boundary and snapshot the prior schedule for the new cycle unless the user changes it.
 
 ## Reproduce
 
@@ -100,8 +99,8 @@ swiftc -module-cache-path "$work/cache" -D DOAVOID_LAB \
 "$work/simulate" docs/design/v0.7.0/schedule-progression
 ```
 
-Open **Progression Lab → Scheduled experiment** in Dev, or launch the simulator app with `--progression-lab --lab-schedule`. The CLI verifies milestones, unscheduled invariance, accelerating loss, tapering recovery, initial L0 immunity, retirement, restart, AVOID evidence, and civil boundaries.
+Open **Progression Lab → Scheduled experiment** in Dev, or launch the simulator app with `--progression-lab --lab-schedule`. The CLI verifies milestones, unscheduled invariance, accelerating loss, tapering recovery, initial and fractional L0, retirement, restart, AVOID evidence, and civil boundaries.
 
 ## Verification
 
-Tested source `a04684b937cffe8f8a8bfe05bc3d54a223ebe3c1`. All 136 schedule/scenario combinations generated byte-identical CSV and summary output on two runs. Production passed 56 simulator unit tests and Dev passed 57. The focused Dev UI test changed the Lab scenario from recovery to retirement to restart and captured all three states on the narrow simulator. Production and Dev simulator test builds and unsigned iOS device builds succeeded. The experiment has no access to persisted practice state. No physical installation or release was performed.
+Source `099fa31e8c12be353211f6edb1b6cf902c8a37af`. The 160 schedule and scenario combinations produced byte-identical output on repeated runs. The Production simulator suite passed 56 unit tests. The Dev simulator suite passed 57 unit tests and the focused Lab UI test. The UI test verifies that the weekly all-failure fixture shows a single accessible warning on the prior day and retires at the first finalized miss. Existing storage backup tests passed. Retirement persistence and restoration still require the production integration described above.
