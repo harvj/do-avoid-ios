@@ -2,6 +2,44 @@ import XCTest
 
 final class HistoryInteractionTests: XCTestCase {
     @MainActor
+    func testHistoricalLevelLabelsAcrossZoom() throws {
+        let app = try launch(appearance: "Glass")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let previous = editable("Daily reading", daysAgo: 1, app: app)
+        let completed = cell("Lunch walk", daysAgo: 10, app: app)
+        let inactive = cell("Lunch walk", daysAgo: 5, app: app)
+        XCTAssertTrue((previous.value as? String)?.contains("Level 1") == true)
+        XCTAssertTrue((completed.value as? String)?.contains("Level 7") == true)
+        XCTAssertEqual(inactive.value as? String, "Inactive")
+
+        let zoomIn = app.buttons["Zoom in"]
+        let zoomOut = app.buttons["Zoom out"]
+        attach("Level labels 100", app)
+        zoomOut.tap()
+        XCTAssertEqual(zoomIn.value as? String, "75 percent")
+        attach("Level labels 75", app)
+        for _ in 0..<4 { zoomIn.tap() }
+        XCTAssertEqual(zoomIn.value as? String, "175 percent")
+        attach("Level labels 175", app)
+        for _ in 0..<3 { zoomIn.tap() }
+        XCTAssertEqual(zoomIn.value as? String, "250 percent")
+        attach("Level labels 250", app)
+
+        app.segmentedControls["history.type"].buttons["AVOIDs"].tap()
+        let avoid = editable("Late caffeine", daysAgo: 0, app: app)
+        let calendar = app.scrollViews["history.calendar"]
+        for _ in 0..<5 {
+            if avoid.exists && avoid.isHittable { break }
+            calendar.swipeLeft()
+        }
+        XCTAssertTrue(avoid.exists)
+        let avoidValue = avoid.value as? String ?? ""
+        XCTAssertTrue(avoidValue.contains("Provisional avoidance"))
+        XCTAssertTrue(avoidValue.contains("Level "))
+        attach("AVOID level labels 250", app)
+    }
+
+    @MainActor
     func testReconcileAcrossTypesAndRotationThenSaveAndCancel() throws {
         let app = try launch(appearance: "Flat")
         defer { XCUIDevice.shared.orientation = .portrait }

@@ -217,6 +217,7 @@ struct TimelineView: View {
                                 && y + headerHeight - offset.y < viewport.height
                             TimelineCell(item: item, day: date, cell: rows[item.id]?[date] ?? .outside,
                                          appearance: appearance, today: calendar.today, gap: tileGap,
+                                         tileHeight: rowHeight - tileGap,
                                          pending: drafts[key] != nil, pressed: pressedDate == key) {
                                 open(key)
                             }
@@ -671,6 +672,7 @@ private struct TimelineCell: View {
     let appearance: FieldAppearance
     let today: CivilDay
     let gap: CGFloat
+    let tileHeight: CGFloat
     let pending: Bool
     let pressed: Bool
     let edit: () -> Void
@@ -718,6 +720,23 @@ private struct TimelineCell: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
+            if let level = cell.level {
+                let size = min(15, max(6, tileHeight * 0.18))
+                HStack(spacing: size * 0.18) {
+                    if cell.provisionalLevel || cell.mark == .provisional {
+                        Circle().frame(width: size * 0.27, height: size * 0.27)
+                    }
+                    Text("L\(level)")
+                        .font(.system(size: size, weight: .semibold, design: .monospaced))
+                        .fixedSize()
+                }
+                .foregroundStyle(ProgressionSkin.ink(for: item.kind, level: level))
+                .padding(max(2, size * 0.25))
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
             if pending {
                 Image(systemName: "pencil.circle.fill")
                     .font(.caption2)
