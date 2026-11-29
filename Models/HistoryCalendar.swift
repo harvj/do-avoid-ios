@@ -14,7 +14,7 @@ struct HistoryCalendar {
 }
 
 enum HistoryMark: Equatable {
-    case success, failure, provisional, unconfirmed, missing, unscheduled, beforeCreation, outside, uncertain, awaitingAcknowledgment
+    case success, failure, provisional, unconfirmed, missing, unscheduled, retirementGap, beforeCreation, outside, uncertain, awaitingAcknowledgment
 
     var label: String {
         switch self {
@@ -24,6 +24,7 @@ enum HistoryMark: Equatable {
         case .unconfirmed: return "Unconfirmed avoidance"
         case .missing: return "Unrecorded"
         case .unscheduled: return "Unscheduled"
+        case .retirementGap: return "Unrecorded during earlier retirement"
         case .beforeCreation: return "Before creation"
         case .outside: return "Inactive"
         case .awaitingAcknowledgment: return "Completed cycle awaiting acknowledgment"
@@ -38,7 +39,7 @@ enum HistoryMark: Equatable {
         case .provisional, .unconfirmed: return "circle.dotted"
         case .uncertain: return "questionmark"
         case .beforeCreation, .unscheduled: return nil
-        case .outside: return "minus"
+        case .outside, .retirementGap: return "minus"
         case .awaitingAcknowledgment: return "hourglass"
         case .missing: return nil
         }
@@ -139,6 +140,7 @@ extension DoAvoidItem {
     func canEditHistory(on day: CivilDay, today: CivilDay) -> Bool {
         !isRetired && lifecycle.closedOn == nil && lifecycle.trophy == nil
             && lifecycle.isScheduled(day) && day <= today
+            && !lifecycle.isMissingDuringRetirementGap(day, entry: entries[day])
     }
 
     func historyCycleStatus(on day: CivilDay, today: CivilDay) -> String {
@@ -201,17 +203,17 @@ struct HistoryRow {
             for offset in 0...start.distance(to: end) {
                 let day = start.advanced(by: offset)
                 let entry = period.entries[day]
-                replay.advance(day: day, entry: entry)
-                let completed = period.lifecycle.trophy.map { day >= $0.earnedOn } ?? false
+                let completed = period.lifecycle.trophy.map { day > $0.earnedOn } ?? false
                 let projection = replay.projection(completed: completed)
-                let afterAward = period.lifecycle.trophy.map { day > $0.earnedOn } ?? false
-                let mark: HistoryMark = !period.lifecycle.isScheduled(day) && entry == nil ? .unscheduled
-                    : afterAward && entry == nil ? .awaitingAcknowledgment
+                let mark: HistoryMark = period.lifecycle.isMissingDuringRetirementGap(day, entry: entry) ? .retirementGap
+                    : !period.lifecycle.isScheduled(day) && entry == nil ? .unscheduled
+                    : completed && entry == nil ? .awaitingAcknowledgment
                     : .recorded(kind: item.kind, entry: entry, day: day, today: today)
                 cells[day] = HistoryCell(level: projection.level, mark: mark,
                                          provisionalLevel: !completed && replay.provisionalLevel,
-                                         editable: editable && period.attempt == nil && period.lifecycle.isScheduled(day),
+                                         editable: editable && period.attempt == nil && original.canEditHistory(on: day, today: today),
                                          usesScheduledLevels: period.lifecycle.schedule != nil)
+                replay.advance(day: day, entry: entry)
             }
         }
         self.cells = cells

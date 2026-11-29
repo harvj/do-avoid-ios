@@ -62,6 +62,10 @@ struct ItemDetailsView: View {
                             showsSchedule = true
                         }
                     }
+                    if projection.warnsOfRetirement(on: store.today, lifecycle: item.lifecycle) {
+                        Label("Another miss tomorrow will retire this practice", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                    }
                     if store.today < item.lifecycle.start {
                         Text("Your next cycle starts \(item.lifecycle.start.formatted()).")
                             .foregroundStyle(.secondary)

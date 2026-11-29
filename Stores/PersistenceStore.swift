@@ -1,7 +1,7 @@
 import Foundation
 
 struct PersistenceStore {
-    static let currentVersion = 5
+    static let currentVersion = 6
 
     enum Failure: LocalizedError {
         case unsupportedVersion(Int)
@@ -103,6 +103,13 @@ struct PersistenceStore {
 
     private func migratedItems(_ decoded: Decoded, asOf day: CivilDay) -> [DoAvoidItem] {
         if decoded.version < 3 { return migrate(decoded.items, asOf: day) }
+        if decoded.version == 5 {
+            return decoded.items.map {
+                var item = $0
+                item.repairPrematureAutomaticRetirement(asOf: day)
+                return item
+            }
+        }
         guard decoded.version == 4 else { return decoded.items }
         return decoded.items.map { item in
             guard !item.isRetired, item.lifecycle.closedOn == nil, item.lifecycle.trophy == nil,

@@ -135,11 +135,11 @@ final class PersistenceStoreTests: XCTestCase {
 
     func testUnsupportedVersionDoesNotFallBackOrOverwriteNewerBackup() throws {
         let current = try persistence.save([], replacing: nil)
-        let future = Data(#"{"version":6,"items":[]}"#.utf8)
+        let future = Data(#"{"version":7,"items":[]}"#.utf8)
         try current.write(to: backup)
         try future.write(to: primary)
         XCTAssertThrowsError(try persistence.load()) {
-            guard case PersistenceStore.Failure.unsupportedVersion(6) = $0 else {
+            guard case PersistenceStore.Failure.unsupportedVersion(7) = $0 else {
                 return XCTFail("Unexpected error: \($0)")
             }
         }

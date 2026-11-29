@@ -186,7 +186,7 @@ final class DoAvoidStore: ObservableObject {
         return updateItem(itemID) {
             for offset in 0...first.distance(to: last) {
                 let day = first.advanced(by: offset)
-                if item.lifecycle.isScheduled(day), entries[day]?.isMarked != true && entries[day]?.avoidConfirmed != true {
+                if item.canEditHistory(on: day, today: today), entries[day]?.isMarked != true && entries[day]?.avoidConfirmed != true {
                     $0.applyCorrection(.successful, on: day, today: today, timestamp: timestamp)
                 }
             }

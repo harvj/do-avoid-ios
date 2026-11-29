@@ -6,11 +6,16 @@ final class HistoryInteractionTests: XCTestCase {
         let app = try launch(appearance: "Glass", ownerExamples: true)
         defer { XCUIDevice.shared.orientation = .portrait }
         app.segmentedControls["history.type"].buttons["AVOIDs"].tap()
-        let mAndMs = cell("M&Ms", daysAgo: 1, app: app)
+        let mAndMs = editable("M&Ms", daysAgo: 1, app: app)
         XCTAssertTrue((mAndMs.value as? String)?.contains("Unsuccessful, Level 0") == true)
         let muffins = editable("Muffins", daysAgo: 1, app: app)
-        XCTAssertTrue((muffins.value as? String)?.contains("Successful, Level 1") == true)
-        attach("M&Ms L0 and Muffins L1 history", app)
+        XCTAssertTrue((muffins.value as? String)?.contains("Successful, Level 0") == true)
+        XCTAssertTrue((editable("Muffins", daysAgo: 0, app: app).value as? String)?.contains("Provisional avoidance, Level 1") == true)
+        attach("Owner AVOID history", app)
+        app.segmentedControls["history.type"].buttons["DOs"].tap()
+        XCTAssertTrue((editable("Code", daysAgo: 1, app: app).value as? String)?.contains("Successful, Level 0") == true)
+        XCTAssertTrue((editable("Code", daysAgo: 0, app: app).value as? String)?.contains("Unrecorded, Level 1") == true)
+        attach("Code history", app)
     }
 
     @MainActor
@@ -18,7 +23,7 @@ final class HistoryInteractionTests: XCTestCase {
         let app = try launch(appearance: "Glass")
         defer { XCUIDevice.shared.orientation = .portrait }
         let previous = editable("Daily reading", daysAgo: 1, app: app)
-        let completed = cell("Lunch walk", daysAgo: 10, app: app)
+        let completed = cell("Lunch walk", daysAgo: 9, app: app)
         let inactive = cell("Lunch walk", daysAgo: 5, app: app)
         XCTAssertTrue((previous.value as? String)?.contains("Level 1") == true)
         XCTAssertTrue((completed.value as? String)?.contains("Level 7") == true)
@@ -67,7 +72,8 @@ final class HistoryInteractionTests: XCTestCase {
         app.buttons["Mark completed"].tap()
         let pending = app.buttons["history.pending"]
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
-        XCTAssertTrue((doCell.value as? String)?.contains("Level 2") == true)
+        XCTAssertTrue((doCell.value as? String)?.contains("Level 1") == true)
+        XCTAssertTrue((editable("Daily reading", daysAgo: 0, app: app).value as? String)?.contains("Level 2") == true)
         attach("Unsaved replay", app)
 
         let picker = app.segmentedControls["history.type"]
@@ -116,7 +122,7 @@ final class HistoryInteractionTests: XCTestCase {
         XCTAssertFalse(pending.exists)
         XCTAssertTrue(doCell.exists)
         let result = doCell
-        XCTAssertTrue((result.value as? String)?.contains("Successful, Level 2") == true)
+        XCTAssertTrue((result.value as? String)?.contains("Successful, Level 1") == true)
         attach("Saved recalculation", app)
     }
 
@@ -424,8 +430,9 @@ final class HistoryInteractionTests: XCTestCase {
             item("Old habit", "avoidItem", age: many ? 1_600 : 22, entries: [], closed: 17),
         ]
         if ownerExamples {
-            items = ["M&Ms", "Muffins"].map { title in
-                var sample = item(title, "avoidItem", age: 1, entries: title == "M&Ms" ? [entry(1, marked: true)] : [])
+            items = ["M&Ms", "Muffins", "Code"].map { title in
+                let kind = title == "Code" ? "doItem" : "avoidItem"
+                var sample = item(title, kind, age: 1, entries: title == "Muffins" ? [] : [entry(1, marked: true)])
                 sample["lifecycle"] = ["start": stamp(1), "target": 30,
                                        "schedule": ["cadence": "daily", "weekdays": []]]
                 return sample

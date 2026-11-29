@@ -205,7 +205,7 @@ enum ScheduleExperiment {
             } else {
                 phase = .active
             }
-            let warnsForTomorrow = (phase == .active || phase == .awaitingConfirmation) && level == 0
+            let warnsForTomorrow = (phase == .active || phase == .awaitingConfirmation) && level == 0 && actual.missedAtLevelZero
                 && event != .pendingFailure && event != .todayProvisional
                 && schedule.includes(day.advanced(by: 1), starting: anchor)
             rows.append(Row(date: day, opportunity: index, cycle: cycle, cycleOpportunity: cycleOpportunity,

@@ -250,6 +250,20 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         }
     }
 
+    mutating func repairPrematureAutomaticRetirement(asOf today: CivilDay) {
+        guard isRetired, lifecycle.automaticallyRetired == true, lifecycle.schedule != nil,
+              lifecycle.trophy == nil, let closed = lifecycle.closedOn else { return }
+        let replay = replay(on: max(today, closed.advanced(by: 1)), through: closed)
+        guard replay.retirementOn == nil else { return }
+        let firstUnavailable = closed.advanced(by: 1)
+        if firstUnavailable < today {
+            lifecycle.prematureRetirementGap = firstUnavailable...today.advanced(by: -1)
+        }
+        lifecycle.closedOn = nil
+        lifecycle.automaticallyRetired = nil
+        isRetired = false
+    }
+
     mutating func enableSchedule(_ schedule: PracticeSchedule, retirementFrom: CivilDay? = nil) {
         lifecycle.schedule = schedule
         lifecycle.appliesRetirementFrom = retirementFrom
@@ -261,7 +275,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         var replay = LifecycleReplay(lifecycle: lifecycle, kind: kind, today: today)
         for offset in 0...lifecycle.start.distance(to: today) {
             let day = lifecycle.start.advanced(by: offset)
-            guard lifecycle.isScheduled(day) else { continue }
+            guard lifecycle.isScheduled(day), !lifecycle.isMissingDuringRetirementGap(day, entry: entries[day]) else { continue }
             if confirmAvoidance, kind == .avoidItem, day < today,
                day >= (lifecycle.appliesRetirementFrom ?? lifecycle.start),
                entries[day]?.isMarked != true, entries[day]?.avoidConfirmed != true {

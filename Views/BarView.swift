@@ -61,8 +61,7 @@ struct BarView: View {
     private var type: String { item.kind == .doItem ? "DO" : "AVOID" }
     private var provisional: Bool { display.provisional && projection.provisionalDays > 0 && !projection.completed }
     private var retirementWarning: Bool {
-        guard item.lifecycle.schedule != nil, projection.level == 0, !item.isRetired else { return false }
-        return !item.lifecycle.isScheduled(day) && item.lifecycle.isScheduled(day.advanced(by: 1))
+        !item.isRetired && projection.warnsOfRetirement(on: day, lifecycle: item.lifecycle)
     }
     private var forecast: ProgressionForecast? { display.clocks ? projection.forecast : nil }
     private var accessibleStatus: String {
@@ -83,7 +82,7 @@ struct BarView: View {
                 }
             }
         }
-        if retirementWarning { values.append("Missing tomorrow’s scheduled opportunity will retire this practice") }
+        if retirementWarning { values.append("Another miss tomorrow will retire this practice") }
         return values.joined(separator: ", ")
     }
 
@@ -153,6 +152,7 @@ struct BarView: View {
             if retirementWarning {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(ink)
                     .padding(3)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)

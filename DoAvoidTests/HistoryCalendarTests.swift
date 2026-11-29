@@ -4,6 +4,42 @@ import XCTest
 final class HistoryCalendarTests: XCTestCase {
     let origin = CivilDay(containing: ISO8601DateFormatter().date(from: "2024-02-24T12:00:00Z")!, in: CivilDay.utc)
 
+    func testScheduledHistoryUsesEnteringLevelsAcrossSchedules() throws {
+        for schedule in [PracticeSchedule.daily, PracticeSchedule(cadence: .weekly),
+                         PracticeSchedule(cadence: .alternate), PracticeSchedule(cadence: .custom, weekdays: [2, 4, 6])] {
+            for kind in [DoAvoidKind.doItem, .avoidItem] {
+                var item = make(kind, on: origin)
+                item.enableSchedule(schedule)
+                var dates: [CivilDay] = []
+                var day = origin
+                for _ in 0..<16 {
+                    day = schedule.next(onOrAfter: day, starting: origin)
+                    dates.append(day)
+                    day = day.advanced(by: 1)
+                }
+                for (index, date) in dates.enumerated() {
+                    item.recordOutcome((7...9).contains(index) ? .unsuccessful : .successful, on: date, attempt: nil)
+                }
+                let today = dates[15]
+                let row = HistoryRow(item: item, today: today)
+                XCTAssertEqual(row[dates[0]].level, 0)
+                XCTAssertEqual(row[dates[0]].mark, .success)
+                XCTAssertEqual(row[dates[1]].level, 1)
+                for offset in 0...origin.distance(to: today) {
+                    let date = origin.advanced(by: offset)
+                    XCTAssertEqual(row[date].level, item.projection(on: today, through: date.advanced(by: -1)).level)
+                    if !schedule.includes(date, starting: origin) { XCTAssertEqual(row[date].mark, .unscheduled) }
+                }
+                XCTAssertLessThan(try XCTUnwrap(row[dates[10]].level), try XCTUnwrap(row[dates[7]].level))
+                XCTAssertGreaterThan(try XCTUnwrap(row[dates[15]].level), try XCTUnwrap(row[dates[10]].level))
+                let draft = try XCTUnwrap(HistoryDraft(item: item, day: dates[7], today: today, outcome: .successful))
+                let preview = HistoryRow(item: item, today: today, drafts: [draft])
+                XCTAssertEqual(preview[dates[7]].level, row[dates[7]].level)
+                XCTAssertEqual(preview[dates[7]].mark, .success)
+            }
+        }
+    }
+
     func testCalendarStartsAtEarliestItemOfEitherTypeIncludingArchive() {
         let today = origin.advanced(by: 1_100)
         for kind in [DoAvoidKind.doItem, .avoidItem] {
@@ -33,14 +69,15 @@ final class HistoryCalendarTests: XCTestCase {
         XCTAssertEqual(row[origin.advanced(by: 19)].mark, .failure)
         for offset in 0...24 {
             let date = origin.advanced(by: offset)
-            XCTAssertEqual(row[date].level, item.projection(on: today, through: date).level)
+            XCTAssertEqual(row[date].level, item.projection(on: today, through: date.advanced(by: -1)).level)
         }
         XCTAssertNotNil(HistoryDraft(item: item, day: origin, today: today, outcome: .unsuccessful))
         XCTAssertNotNil(HistoryDraft(item: item, day: today, today: today, outcome: .successful))
         let draft = try XCTUnwrap(HistoryDraft(item: item, day: day, today: today, outcome: .successful))
         let preview = HistoryRow(item: item, today: today, drafts: [draft])
         XCTAssertEqual(preview[day].mark, .success)
-        XCTAssertEqual(preview[day].level, 2)
+        XCTAssertEqual(preview[day].level, row[day].level)
+        XCTAssertEqual(preview[day.advanced(by: 1)].level, 2)
         XCTAssertGreaterThan((4...18).filter {
             let date = origin.advanced(by: $0)
             return preview[date].level != row[date].level
@@ -60,7 +97,7 @@ final class HistoryCalendarTests: XCTestCase {
         item.reactivate(on: returnDate, target: .thirty)
         let today = returnDate.advanced(by: 8)
         let row = HistoryRow(item: item, today: today)
-        XCTAssertEqual(row[origin.advanced(by: 29)].level, 7)
+        XCTAssertEqual(row[origin.advanced(by: 29)].level, 6)
         XCTAssertEqual(row[closed].level, 7)
         XCTAssertEqual(row[closed.advanced(by: 1)], .outside)
         XCTAssertEqual(row[returnDate].level, 1)
@@ -106,22 +143,22 @@ final class HistoryCalendarTests: XCTestCase {
             add(origin.advanced(by: -1), outcome: "none", cycle: nil, level: nil, status: "before creation")
             for offset in 0...33 {
                 let day = origin.advanced(by: offset)
-                let level = offset < 29 ? (offset + 1) / 5 + 1 : offset <= 31 ? 7 : nil
+                let level = offset < 30 ? offset / 5 + 1 : offset <= 31 ? 7 : nil
                 add(day, outcome: offset < 30 ? "successful" : "none",
                     cycle: level == nil ? nil : 1, level: level,
                     status: offset < 30 ? "active" : offset <= 31 ? "awaiting acknowledgment" : "archived")
             }
             for offset in 0...20 {
                 let day = returned.advanced(by: offset)
-                let level = item.projection(on: today, through: day).level
+                let level = item.projection(on: today, through: day.advanced(by: -1)).level
                 add(day, outcome: item.entries[day] == nil ? "unrecorded" : item.outcome(on: day, asOf: today) == .successful
                     ? "successful" : "unsuccessful", cycle: 2, level: level, status: "active")
             }
             XCTAssertEqual(row[origin.advanced(by: 30)].mark, .awaitingAcknowledgment)
-            XCTAssertLessThan(try XCTUnwrap(row[returned.advanced(by: 13)].level),
+            XCTAssertLessThan(try XCTUnwrap(row[returned.advanced(by: 14)].level),
                               try XCTUnwrap(row[returned.advanced(by: 11)].level))
             XCTAssertGreaterThan(try XCTUnwrap(row[returned.advanced(by: 18)].level),
-                                 try XCTUnwrap(row[returned.advanced(by: 13)].level))
+                                 try XCTUnwrap(row[returned.advanced(by: 14)].level))
             let unrecorded = returned.advanced(by: 19)
             XCTAssertEqual(row[unrecorded].showsFailure(on: unrecorded, today: today), kind == .doItem)
             XCTAssertFalse(row[today].showsFailure(on: today, today: today))

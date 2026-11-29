@@ -2,6 +2,79 @@ import XCTest
 @testable import DoAvoid
 
 final class LifecycleStoreTests: XCTestCase {
+    func testL0MissSequenceAcrossNonDailySchedulesAndConfirmedSuccess() {
+        let first = CivilDay(containing: ISO8601DateFormatter().date(from: "2026-11-30T12:00:00Z")!, in: CivilDay.utc)
+        for schedule in [PracticeSchedule(cadence: .weekly), PracticeSchedule(cadence: .alternate),
+                         PracticeSchedule(cadence: .custom, weekdays: [2, 4, 6])] {
+            var item = DoAvoidItem(title: "M&Ms", kind: .avoidItem, createdAt: first.utcDate, timeZone: CivilDay.utc)
+            item.enableSchedule(schedule)
+            item.recordOutcome(.unsuccessful, on: first, attempt: nil)
+            let second = schedule.next(onOrAfter: first.advanced(by: 1), starting: first)
+            let warningDay = second.advanced(by: -1)
+            item.finalizeScheduledHistory(on: warningDay, confirmAvoidance: true)
+            XCTAssertFalse(item.isRetired)
+            XCTAssertTrue(item.projection(on: warningDay).warnsOfRetirement(on: warningDay, lifecycle: item.lifecycle))
+            var success = item
+            item.recordOutcome(.unsuccessful, on: second, attempt: nil)
+            item.finalizeScheduledHistory(on: second, confirmAvoidance: true)
+            XCTAssertFalse(item.isRetired)
+            let nextDay = second.advanced(by: 1)
+            item.finalizeScheduledHistory(on: nextDay, confirmAvoidance: true)
+            XCTAssertTrue(item.isRetired)
+            XCTAssertEqual(item.lifecycle.closedOn, second)
+            success.finalizeScheduledHistory(on: nextDay, confirmAvoidance: true)
+            XCTAssertFalse(success.isRetired)
+            XCTAssertEqual(success.projection(on: nextDay).level, 1)
+            XCTAssertFalse(success.projection(on: nextDay).missedAtLevelZero)
+        }
+    }
+
+    @MainActor
+    func testV5RepairOnlyReopensErroneousCurrentAutomaticClosures() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let start = CivilDay(containing: ISO8601DateFormatter().date(from: "2026-11-28T12:00:00Z")!, in: CivilDay.utc)
+        let yesterday = start.advanced(by: 1)
+        let today = yesterday.advanced(by: 1)
+        var premature = DoAvoidItem(title: "M&Ms", kind: .avoidItem, createdAt: start.utcDate, timeZone: CivilDay.utc)
+        premature.enableSchedule(.daily)
+        XCTAssertTrue(premature.applyCorrection(.unsuccessful, on: start, today: start, timestamp: start.utcDate))
+        var legitimate = DoAvoidItem(title: "Two misses", kind: .avoidItem, createdAt: start.utcDate, timeZone: CivilDay.utc)
+        legitimate.enableSchedule(.daily)
+        legitimate.recordOutcome(.unsuccessful, on: start, attempt: nil)
+        legitimate.recordOutcome(.unsuccessful, on: yesterday, attempt: nil)
+        var manual = DoAvoidItem(title: "Manually archived", kind: .avoidItem, createdAt: start.utcDate, timeZone: CivilDay.utc)
+        manual.enableSchedule(.daily)
+        manual.archive(on: yesterday)
+        premature.archive(on: start)
+        premature.lifecycle.automaticallyRetired = true
+        legitimate.archive(on: yesterday)
+        legitimate.lifecycle.automaticallyRetired = true
+        let items = try JSONSerialization.jsonObject(with: JSONEncoder().encode([premature, legitimate, manual]))
+        let v5 = try JSONSerialization.data(withJSONObject: ["version": 5, "items": items])
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let data = directory.appendingPathComponent("doavoid.json")
+        try v5.write(to: data)
+        let migrated = try persistence.load(asOf: today)
+        XCTAssertEqual(migrated.items.map(\.isRetired), [false, true, true])
+        XCTAssertEqual(migrated.items[0].id, premature.id)
+        XCTAssertEqual(migrated.items[0].entries, premature.entries)
+        XCTAssertEqual(migrated.items[0].corrections, premature.corrections)
+        var reopened = migrated.items[0]
+        reopened.finalizeScheduledHistory(on: today, confirmAvoidance: true)
+        XCTAssertNil(reopened.entries[yesterday])
+        XCTAssertEqual(reopened.projection(on: today).level, 0)
+        XCTAssertTrue(reopened.projection(on: today).missedAtLevelZero)
+        XCTAssertEqual(HistoryRow(item: reopened, today: today)[yesterday].mark, .retirementGap)
+        XCTAssertFalse(reopened.canEditHistory(on: yesterday, today: today))
+        XCTAssertEqual(migrated.items[1], legitimate)
+        XCTAssertEqual(migrated.items[2], manual)
+        XCTAssertEqual(try persistence.load(asOf: today).items, migrated.items)
+        try Data("bad".utf8).write(to: data)
+        XCTAssertEqual(try persistence.load(asOf: today).items, migrated.items)
+    }
+
     @MainActor
     func testV4MigrationAndBackupKeepClosedCyclesAndProvenance() throws {
         let directory = makeDirectory()
@@ -27,7 +100,7 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertEqual(store.items[1].corrections, active.corrections)
         XCTAssertEqual(store.items[1].lifecycle.schedule, .daily)
         store.foreground()
-        XCTAssertTrue(store.items[1].isRetired)
+        XCTAssertFalse(store.items[1].isRetired)
         let saved = store.items
         _ = try persistence.save(saved, replacing: Data(contentsOf: path))
         try Data("invalid".utf8).write(to: path)
@@ -48,7 +121,7 @@ final class LifecycleStoreTests: XCTestCase {
         let start = store.today
         XCTAssertTrue(store.createItem(title: "M&Ms", kind: .avoidItem))
         XCTAssertTrue(store.createItem(title: "Muffins", kind: .avoidItem))
-        XCTAssertTrue(store.createItem(title: "Read", kind: .doItem))
+        XCTAssertTrue(store.createItem(title: "Code", kind: .doItem))
         let ids = store.items.map(\.id)
         XCTAssertEqual(store.items.map { $0.projection(on: start).level }, [0, 0, 0])
         XCTAssertTrue(store.toggleToday(for: ids[0]))
@@ -57,12 +130,14 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertFalse(store.items[0].isRetired)
         now = start.advanced(by: 1).utcDate
         store.civilDayChanged()
-        XCTAssertTrue(store.items[0].isRetired)
-        XCTAssertEqual(store.items[0].lifecycle.closedOn, start)
+        XCTAssertFalse(store.items[0].isRetired)
+        XCTAssertTrue(store.items[0].projection(on: store.today).warnsOfRetirement(on: store.today, lifecycle: store.items[0].lifecycle))
+        XCTAssertNil(store.items[0].lifecycle.closedOn)
         XCTAssertEqual(HistoryRow(item: store.items[0], today: store.today)[start].level, 0)
         XCTAssertEqual(store.items[1].projection(on: store.today).level, 1)
         XCTAssertNil(store.items[1].entries[start])
-        XCTAssertTrue(HistoryRow(item: store.items[1], today: store.today)[start].provisionalLevel)
+        XCTAssertEqual(HistoryRow(item: store.items[1], today: store.today)[start].level, 0)
+        XCTAssertTrue(HistoryRow(item: store.items[1], today: store.today)[store.today].provisionalLevel)
 
         let reopened = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
         reopened.foreground()
@@ -72,6 +147,12 @@ final class LifecycleStoreTests: XCTestCase {
         let finalized = reopened.items
         reopened.foreground()
         XCTAssertEqual(reopened.items, finalized)
+        XCTAssertTrue(reopened.toggleToday(for: ids[0]))
+        XCTAssertFalse(reopened.items[0].isRetired)
+        now = start.advanced(by: 2).utcDate
+        reopened.foreground()
+        XCTAssertTrue(reopened.items[0].isRetired)
+        XCTAssertEqual(reopened.items[0].lifecycle.closedOn, start.advanced(by: 1))
         XCTAssertTrue(reopened.reactivate(ids[0]))
         XCTAssertEqual(reopened.items[0].lifecycle.schedule, .daily)
         XCTAssertEqual(reopened.items[0].projection(on: reopened.today).level, 0)
@@ -172,9 +253,9 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertEqual(store.items[0].outcome(on: first, asOf: store.today), .successful)
         XCTAssertEqual(store.items[0].corrections.last?.after?.avoidConfirmed, nil)
         XCTAssertTrue(store.record(.unsuccessful, for: original.id, on: first))
-        XCTAssertTrue(store.items[0].isRetired)
-        XCTAssertFalse(store.record(.successful, for: original.id, on: first))
-        XCTAssertEqual(try persistence.load().items[0].entries[first]?.isMarked, true)
+        XCTAssertFalse(store.items[0].isRetired)
+        XCTAssertTrue(store.record(.successful, for: original.id, on: first))
+        XCTAssertEqual(try persistence.load().items[0].entries[first]?.avoidConfirmed, true)
     }
 
     @MainActor

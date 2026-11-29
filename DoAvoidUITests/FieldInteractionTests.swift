@@ -11,8 +11,15 @@ final class FieldInteractionTests: XCTestCase {
         let muffins = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@", "Muffins", "Details for")).firstMatch
         let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Level 1"), object: muffins)
         XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
-        XCTAssertFalse(app.buttons["Details for M&Ms"].exists)
-        capture("Muffins L1 Field")
+        XCTAssertTrue(app.buttons["Details for M&Ms"].exists)
+        let mAndMs = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@", "M&Ms", "Details for")).firstMatch
+        XCTAssertTrue((mAndMs.value as? String)?.contains("Another miss tomorrow will retire") == true)
+        let code = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@", "Code", "Details for")).firstMatch
+        XCTAssertTrue((code.value as? String)?.contains("Level 1") == true)
+        capture("Owner Field")
+        app.buttons["Details for M&Ms"].tap()
+        XCTAssertTrue(app.staticTexts["Another miss tomorrow will retire this practice"].exists)
+        capture("M&Ms Details")
     }
 
     @MainActor
@@ -20,11 +27,11 @@ final class FieldInteractionTests: XCTestCase {
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: yesterday)
         let civilDate = parts.year! * 10_000 + parts.month! * 100 + parts.day!
-        let items: [[String: Any]] = ["M&Ms", "Muffins"].map { title in
-            ["id": UUID().uuidString, "title": title, "kind": "avoidItem", "createdDay": civilDate,
+        let items: [[String: Any]] = ["M&Ms", "Muffins", "Code"].map { title in
+            ["id": UUID().uuidString, "title": title, "kind": title == "Code" ? "doItem" : "avoidItem", "createdDay": civilDate,
              "createdAt": yesterday.timeIntervalSinceReferenceDate, "isRetired": false,
              "lifecycle": ["start": civilDate, "target": 30], "pastLifecycles": [],
-             "entries": title == "M&Ms" ? [["id": UUID().uuidString, "day": civilDate, "isMarked": true]] : []]
+             "entries": title == "Muffins" ? [] : [["id": UUID().uuidString, "day": civilDate, "isMarked": true]]]
         }
         let app = XCUIApplication()
         app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = String(decoding: try JSONSerialization.data(
@@ -71,7 +78,7 @@ final class FieldInteractionTests: XCTestCase {
         pattern.tap()
         app.buttons["Restart after retirement"].tap()
         XCTAssertTrue(result.label.contains("L7 · Established"))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "24 elapsed opportunities")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "25 elapsed opportunities")).firstMatch.exists)
         let restart = XCTAttachment(screenshot: app.screenshot())
         restart.name = "Restart"
         restart.lifetime = .keepAlways
@@ -80,7 +87,7 @@ final class FieldInteractionTests: XCTestCase {
         pattern.tap()
         app.buttons["All failures"].tap()
         XCTAssertTrue(result.label.contains("L0 · Retired"))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 elapsed opportunities")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "2 elapsed opportunities")).firstMatch.exists)
         XCTAssertEqual(app.images.matching(NSPredicate(format: "label == %@", "Missing tomorrow’s scheduled opportunity will retire this practice")).count, 1)
         let warning = XCTAttachment(screenshot: app.screenshot())
         warning.name = "Tomorrow warning"
@@ -146,7 +153,7 @@ final class FieldInteractionTests: XCTestCase {
             .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
         let status = bar.value as? String ?? ""
         XCTAssertTrue(status.contains("Level 0, next cycle starts tomorrow"))
-        XCTAssertTrue(status.contains("Missing tomorrow’s scheduled opportunity will retire"))
+        XCTAssertFalse(status.contains("Another miss tomorrow will retire"))
     }
 
     @MainActor

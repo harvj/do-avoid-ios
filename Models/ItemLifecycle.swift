@@ -15,6 +15,11 @@ struct ItemLifecycle: Codable, Equatable {
     var schedule: PracticeSchedule?
     var appliesRetirementFrom: CivilDay?
     var automaticallyRetired: Bool?
+    var prematureRetirementGap: ClosedRange<CivilDay>?
+
+    func isMissingDuringRetirementGap(_ day: CivilDay, entry: DayEntry?) -> Bool {
+        entry == nil && prematureRetirementGap?.contains(day) == true
+    }
 
     func isScheduled(_ day: CivilDay) -> Bool {
         day >= start && (schedule?.includes(day, starting: start) ?? true)
@@ -131,15 +136,17 @@ struct ScheduledPosition: Equatable {
     private(set) var recoveryRun = 0
     private var setbackStart = 0.0
     private(set) var retired = false
+    private(set) var missedAtLevelZero = false
 
     static func horizon(at position: Double, goal: Int, base: Double = 4) -> Double {
         base + 2 * position / Double(goal)
     }
 
-    mutating func advance(success: Bool, goal: Int, canRetire: Bool = true) {
+    mutating func advance(success: Bool, goal: Int, canRetire: Bool = true, enteringLevelZero: Bool? = nil) {
         guard !retired else { return }
         if success {
             failures = 0
+            missedAtLevelZero = false
             let gap = highWater - progress
             if gap > 0 {
                 recoveryRun += 1
@@ -150,13 +157,16 @@ struct ScheduledPosition: Equatable {
                 highWater = progress
             }
         } else {
-            let wasLevelZero = PracticeSchedule.level(progress: progress, goal: goal) == 0
+            let wasLevelZero = enteringLevelZero ?? (PracticeSchedule.level(progress: progress, goal: goal) == 0)
             if failures == 0 { setbackStart = progress }
             failures += 1
             recoveryRun = 0
             let elapsed = min(1, Double(failures) / Self.horizon(at: setbackStart, goal: goal))
             progress = setbackStart * (1 - elapsed * elapsed)
-            retired = canRetire && wasLevelZero
+            if canRetire {
+                retired = wasLevelZero && missedAtLevelZero
+                missedAtLevelZero = wasLevelZero
+            }
         }
     }
 }

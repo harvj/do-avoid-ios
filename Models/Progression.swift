@@ -85,6 +85,7 @@ struct LifecycleProjection: Equatable {
 
     var scheduled: ScheduledPosition? = nil
     var scheduleGoal: Int? = nil
+    var missedAtLevelZero = false
 
     var level: Int {
         if completed { return 7 }
@@ -92,6 +93,11 @@ struct LifecycleProjection: Equatable {
             return min(6, PracticeSchedule.level(progress: scheduled.progress, goal: scheduleGoal))
         }
         return min(6, position.level(target: target))
+    }
+
+    func warnsOfRetirement(on day: CivilDay, lifecycle: ItemLifecycle) -> Bool {
+        lifecycle.closedOn == nil && lifecycle.schedule != nil && level == 0 && missedAtLevelZero
+            && lifecycle.isScheduled(day.advanced(by: 1))
     }
 
     var canRecover: Bool { scheduled.map { $0.progress < $0.highWater && !$0.retired } ?? position.canRecover }
@@ -163,7 +169,8 @@ struct LifecycleReplay {
     mutating func advance(day: CivilDay, entry: DayEntry?) {
         let outcome = Self.outcome(kind: kind, entry: entry, day: day, today: today)
         if let schedule = lifecycle.schedule {
-            guard lifecycle.isScheduled(day), retirementOn == nil, eligibleOn == nil else { return }
+            guard lifecycle.isScheduled(day), !lifecycle.isMissingDuringRetirementGap(day, entry: entry),
+                  retirementOn == nil, eligibleOn == nil else { return }
             let goal = schedule.goal
             let isFinal = day < today && day >= (lifecycle.appliesRetirementFrom ?? lifecycle.start)
             switch outcome {
@@ -174,9 +181,11 @@ struct LifecycleReplay {
                 scheduled.advance(success: true, goal: goal)
             case .successful, .unsuccessful:
                 let success = outcome == .successful
-                scheduled.advance(success: success, goal: goal, canRetire: isFinal)
-                confirmedSchedule.advance(success: success, goal: goal, canRetire: false)
-                if scheduled.retired {
+                let enteringLevelZero = PracticeSchedule.level(progress: scheduled.progress, goal: goal) == 0
+                scheduled.advance(success: success, goal: goal, canRetire: false)
+                confirmedSchedule.advance(success: success, goal: goal, canRetire: isFinal,
+                                          enteringLevelZero: enteringLevelZero)
+                if confirmedSchedule.retired {
                     retirementOn = day
                 } else if confirmedSchedule.progress >= Double(goal),
                           day >= (lifecycle.appliesRetirementFrom ?? lifecycle.start) {
@@ -203,7 +212,8 @@ struct LifecycleReplay {
     func projection(completed: Bool) -> LifecycleProjection {
         LifecycleProjection(target: lifecycle.target, position: position, confirmed: confirmed,
                             provisionalDays: provisionalDays, eligibleOn: eligibleOn, completed: completed,
-                            scheduled: lifecycle.schedule == nil ? nil : scheduled, scheduleGoal: lifecycle.schedule?.goal)
+                            scheduled: lifecycle.schedule == nil ? nil : scheduled, scheduleGoal: lifecycle.schedule?.goal,
+                            missedAtLevelZero: confirmedSchedule.missedAtLevelZero)
     }
 }
 
