@@ -60,6 +60,21 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testGlassHeldPressStillActivatesOnceOnRelease() throws {
+        let app = try launch(single: true)
+        app.buttons["Field display settings"].tap()
+        app.descendants(matching: .any)["field.appearance"].firstMatch.tap()
+        app.buttons["Glass"].tap()
+        app.buttons["Done"].tap()
+        let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Read now"))
+            .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
+        XCTAssertTrue((bar.value as? String)?.contains("not yet completed") == true)
+        // A long hold lets an external simulator capture sample the optical state.
+        bar.press(forDuration: 3.5)
+        XCTAssertTrue((bar.value as? String)?.contains("completed today") == true)
+    }
+
+    @MainActor
     func testGlassPersistsAndCancelledPressKeepsDailyState() throws {
         let app = try launch()
         let field = app.scrollViews["field.rows"]

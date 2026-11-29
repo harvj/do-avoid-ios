@@ -176,7 +176,8 @@ struct FieldView: View {
         ForEach(visible) { row in
             BarView(item: row.item, projection: row.projection, day: day, display: display,
                     onToggle: { onToggle(row.id) },
-                    onDetails: onDetails.map { action in { action(row.id) } })
+                    onDetails: onDetails.map { action in { action(row.id) } },
+                    observesPress: !rendersFullStack)
                 .frame(minHeight: rowHeight)
         }
         if visible.count == 1 {

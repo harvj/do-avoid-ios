@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 enum FieldLevelLabel {
     static func text(for projection: LifecycleProjection) -> String {
@@ -42,6 +44,7 @@ struct BarView: View {
     let display: FieldDisplay
     let onToggle: () -> Void
     var onDetails: (() -> Void)?
+    var observesPress = true
 
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -117,8 +120,13 @@ struct BarView: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
+                .background {
+                    if display.appearance == .glass && observesPress {
+                        GlassPressFeedback { panePressed = $0 }
+                    }
+                }
             }
-            .modifier(FieldPaneButtonStyle(appearance: display.appearance, pressed: $panePressed))
+            .buttonStyle(.plain)
             .accessibilityLabel(display.labels ? "\(type), \(item.title)" : item.title)
             .accessibilityValue(accessibleStatus)
             .accessibilityHint(opensDetails ? "Opens item details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
@@ -211,26 +219,104 @@ struct GlassPaneMotion {
     }
 }
 
-private struct FieldPaneButtonStyle: ViewModifier {
-    let appearance: FieldAppearance
-    @Binding var pressed: Bool
+/// Observes a touch while the button, scrolling, and quick-filter gestures arbitrate.
+private struct GlassPressFeedback: UIViewRepresentable {
+    let onPress: (Bool) -> Void
 
-    func body(content: Content) -> some View {
-        if appearance == .glass {
-            content.buttonStyle(GlassPaneButtonStyle(pressed: $pressed))
-        } else {
-            content.buttonStyle(.plain)
-        }
+    func makeUIView(context: Context) -> GlassPressAnchor { GlassPressAnchor() }
+
+    func updateUIView(_ view: GlassPressAnchor, context: Context) {
+        view.onPress = onPress
+    }
+
+    static func dismantleUIView(_ view: GlassPressAnchor, coordinator: ()) {
+        view.detach()
     }
 }
 
-private struct GlassPaneButtonStyle: ButtonStyle {
-    @Binding var pressed: Bool
+private final class GlassPressAnchor: UIView, UIGestureRecognizerDelegate {
+    var onPress: (Bool) -> Void = { _ in }
+    private lazy var observer: GlassTouchObserver = {
+        let gesture = GlassTouchObserver()
+        gesture.delegate = self
+        gesture.cancelsTouchesInView = false
+        gesture.delaysTouchesBegan = false
+        gesture.delaysTouchesEnded = false
+        gesture.onPress = { [weak self] isPressed in self?.onPress(isPressed) }
+        return gesture
+    }()
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .onChange(of: configuration.isPressed) { pressed = $0 }
-            .onDisappear { pressed = false }
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        detach()
+        guard window != nil else { return }
+        var ancestor = superview
+        while let view = ancestor {
+            if let scroll = view as? UIScrollView {
+                scroll.addGestureRecognizer(observer)
+                return
+            }
+            ancestor = view.superview
+        }
+    }
+
+    func detach() {
+        observer.view?.removeGestureRecognizer(observer)
+        observer.releasePress()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        bounds.contains(touch.location(in: self))
+    }
+}
+
+private final class GlassTouchObserver: UIGestureRecognizer {
+    var onPress: (Bool) -> Void = { _ in }
+    private var origin: CGPoint?
+    private weak var trackedTouch: UITouch?
+
+    // Recognize immediately for visual feedback without participating in gesture arbitration.
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard origin == nil, touches.count == 1, let touch = touches.first else {
+            endObservation()
+            return
+        }
+        trackedTouch = touch
+        origin = touch.location(in: view)
+        onPress(true)
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let origin, let touch = trackedTouch, touches.contains(touch) else { return }
+        let location = touch.location(in: view)
+        if hypot(location.x - origin.x, location.y - origin.y) > 10 { endObservation() }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { endObservation() }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { endObservation() }
+    override func reset() { releasePress() }
+
+    func releasePress() {
+        guard origin != nil else { return }
+        origin = nil
+        trackedTouch = nil
+        onPress(false)
+    }
+
+    private func endObservation() {
+        releasePress()
+        state = state == .began ? .ended : .failed
     }
 }
 
