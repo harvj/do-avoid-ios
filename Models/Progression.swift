@@ -83,10 +83,37 @@ struct LifecycleProjection: Equatable {
     let eligibleOn: CivilDay?
     let completed: Bool
 
-    var level: Int { completed ? 7 : min(6, position.level(target: target)) }
+    var scheduled: ScheduledPosition? = nil
+    var scheduleGoal: Int? = nil
+
+    var level: Int {
+        if completed { return 7 }
+        if let scheduled, let scheduleGoal {
+            return min(6, PracticeSchedule.level(progress: scheduled.progress, goal: scheduleGoal))
+        }
+        return min(6, position.level(target: target))
+    }
+
+    var canRecover: Bool { scheduled.map { $0.progress < $0.highWater && !$0.retired } ?? position.canRecover }
+    var recovering: Bool { scheduled.map { $0.recoveryRun > 0 && canRecover } ?? position.recovering }
+
 
     var forecast: ProgressionForecast? {
         guard !completed else { return nil }
+        if var future = scheduled, let goal = scheduleGoal {
+            guard !future.retired else { return nil }
+            let thresholds = PracticeSchedule.milestones(goal: goal)
+            let lower = Double(thresholds[level])
+            let upper = Double(thresholds[level + 1])
+            let fraction = min(1, max(0, (future.progress - lower) / (upper - lower)))
+            var successes = 0
+            while future.progress < upper - 1e-9 {
+                future.advance(success: true, goal: goal)
+                successes += 1
+            }
+            return ProgressionForecast(days: successes == 0 ? nil : successes, fraction: fraction,
+                                       nextLevel: level + 1, conditionalOnConfirmation: provisionalDays > 0)
+        }
         let boundary = Double(level * target.interval)
         let fraction = max(0, min(1, 1 - (boundary - position.progress) / Double(target.interval)))
         var future = position
@@ -111,6 +138,20 @@ struct LifecycleReplay {
     private(set) var confirmed = ProgressionPosition()
     private(set) var provisionalDays = 0
     private(set) var eligibleOn: CivilDay?
+    private(set) var retirementOn: CivilDay?
+    private var scheduled = ScheduledPosition()
+    private var confirmedSchedule = ScheduledPosition()
+
+    init(lifecycle: ItemLifecycle, kind: DoAvoidKind, today: CivilDay) {
+        self.lifecycle = lifecycle
+        self.kind = kind
+        self.today = today
+    }
+
+    var provisionalLevel: Bool {
+        lifecycle.schedule == nil ? position.progress != confirmed.progress : scheduled.progress != confirmedSchedule.progress
+    }
+
 
     static func outcome(kind: DoAvoidKind, entry: DayEntry?, day: CivilDay, today: CivilDay) -> DailyOutcome {
         if entry?.isMarked == true { return kind == .doItem ? .successful : .unsuccessful }
@@ -121,6 +162,29 @@ struct LifecycleReplay {
 
     mutating func advance(day: CivilDay, entry: DayEntry?) {
         let outcome = Self.outcome(kind: kind, entry: entry, day: day, today: today)
+        if let schedule = lifecycle.schedule {
+            guard lifecycle.isScheduled(day), retirementOn == nil, eligibleOn == nil else { return }
+            let goal = schedule.goal
+            let isFinal = day < today && day >= (lifecycle.appliesRetirementFrom ?? lifecycle.start)
+            switch outcome {
+            case .provisional, .pending:
+                return
+            case .unconfirmed:
+                provisionalDays += 1
+                scheduled.advance(success: true, goal: goal)
+            case .successful, .unsuccessful:
+                let success = outcome == .successful
+                scheduled.advance(success: success, goal: goal, canRetire: isFinal)
+                confirmedSchedule.advance(success: success, goal: goal, canRetire: false)
+                if scheduled.retired {
+                    retirementOn = day
+                } else if confirmedSchedule.progress >= Double(goal),
+                          day >= (lifecycle.appliesRetirementFrom ?? lifecycle.start) {
+                    eligibleOn = day
+                }
+            }
+            return
+        }
         // Today grants no avoidance credit until the day ends. Older unconfirmed evidence
         // still contributes conditionally under the existing progression rules.
         if outcome == .provisional { return }
@@ -138,17 +202,25 @@ struct LifecycleReplay {
 
     func projection(completed: Bool) -> LifecycleProjection {
         LifecycleProjection(target: lifecycle.target, position: position, confirmed: confirmed,
-                            provisionalDays: provisionalDays, eligibleOn: eligibleOn, completed: completed)
+                            provisionalDays: provisionalDays, eligibleOn: eligibleOn, completed: completed,
+                            scheduled: lifecycle.schedule == nil ? nil : scheduled, scheduleGoal: lifecycle.schedule?.goal)
     }
 }
 
 extension DoAvoidItem {
     func outcome(on day: CivilDay, asOf today: CivilDay) -> DailyOutcome {
-        guard day >= lifecycle.start, day <= today else { return .pending }
+        guard lifecycle.isScheduled(day), day <= today else { return .pending }
         return LifecycleReplay.outcome(kind: kind, entry: entries[day], day: day, today: today)
     }
 
     func projection(on today: CivilDay, through lastDay: CivilDay? = nil) -> LifecycleProjection {
+        replay(on: today, through: lastDay)
+            .projection(completed: lifecycle.trophy.map {
+                lastDay == nil || $0.earnedOn <= min(today, lastDay ?? today)
+            } ?? false)
+    }
+
+    func replay(on today: CivilDay, through lastDay: CivilDay? = nil) -> LifecycleReplay {
         let end = min(today, lastDay ?? today, lifecycle.closedOn ?? today)
         var replay = LifecycleReplay(lifecycle: lifecycle, kind: kind, today: today)
         if end >= lifecycle.start {
@@ -157,7 +229,7 @@ extension DoAvoidItem {
                 replay.advance(day: day, entry: entries[day])
             }
         }
-        return replay.projection(completed: lifecycle.trophy.map { lastDay == nil || $0.earnedOn <= end } ?? false)
+        return replay
     }
 }
 

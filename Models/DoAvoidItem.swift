@@ -110,6 +110,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     }
 
     private static func valid(_ lifecycle: ItemLifecycle) -> Bool {
+        if lifecycle.schedule?.valid == false { return false }
         if let end = lifecycle.closedOn, end < lifecycle.start { return false }
         if let trophy = lifecycle.trophy {
             if trophy.earnedOn < lifecycle.start { return false }
@@ -155,7 +156,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
 
     func status(on day: CivilDay) -> DailyStatus {
         let entry = entries[day]
-        guard entry != nil || day >= lifecycle.start else { return .outsideLifetime }
+        guard lifecycle.isScheduled(day) else { return .outsideLifetime }
         return status(for: entry)
     }
 
@@ -249,7 +250,41 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         }
     }
 
+    mutating func enableSchedule(_ schedule: PracticeSchedule, retirementFrom: CivilDay? = nil) {
+        lifecycle.schedule = schedule
+        lifecycle.appliesRetirementFrom = retirementFrom
+    }
+
+    /// Finalize evidence and lifecycle in date order so an award or retirement fences off later dates.
+    mutating func finalizeScheduledHistory(on today: CivilDay, confirmAvoidance: Bool) {
+        guard lifecycle.schedule != nil, !isRetired, lifecycle.trophy == nil, today >= lifecycle.start else { return }
+        var replay = LifecycleReplay(lifecycle: lifecycle, kind: kind, today: today)
+        for offset in 0...lifecycle.start.distance(to: today) {
+            let day = lifecycle.start.advanced(by: offset)
+            guard lifecycle.isScheduled(day) else { continue }
+            if confirmAvoidance, kind == .avoidItem, day < today,
+               day >= (lifecycle.appliesRetirementFrom ?? lifecycle.start),
+               entries[day]?.isMarked != true, entries[day]?.avoidConfirmed != true {
+                recordOutcome(.successful, on: day, attempt: nil)
+            }
+            replay.advance(day: day, entry: entries[day])
+            if let closed = replay.retirementOn {
+                lifecycle.automaticallyRetired = true
+                archive(on: closed)
+                return
+            }
+            if let earned = replay.eligibleOn {
+                lifecycle.trophy = CompletionTrophy(earnedOn: earned)
+                return
+            }
+        }
+    }
+
     mutating func awardIfEligible(on day: CivilDay) {
+        if lifecycle.schedule != nil {
+            finalizeScheduledHistory(on: day, confirmAvoidance: false)
+            return
+        }
         guard !isRetired, lifecycle.trophy == nil, let earned = projection(on: day).eligibleOn else { return }
         lifecycle.trophy = CompletionTrophy(earnedOn: earned)
     }
@@ -265,7 +300,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         isRetired = true
     }
 
-    mutating func reactivate(on day: CivilDay, target: TargetLifetime) {
+    mutating func reactivate(on day: CivilDay, target: TargetLifetime, schedule: PracticeSchedule? = nil) {
         let start = max(day, lifecycle.closedOn?.advanced(by: 1) ?? lifecycle.start)
         var closed = lifecycle
         if closed.closedOn == nil {
@@ -274,7 +309,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         }
         pastLifecycles.append(PastLifecycle(lifecycle: closed, entries: allEntriesSorted))
         entries = [:]
-        lifecycle = ItemLifecycle(start: start, target: target)
+        lifecycle = ItemLifecycle(start: start, target: target, schedule: schedule ?? closed.schedule)
         isRetired = false
     }
 }

@@ -50,35 +50,40 @@ struct BarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var panePressed = false
 
-    private var opensDetails: Bool { projection.completed || day < item.lifecycle.start }
-    private var fill: Color { ProgressionSkin.fill(for: item.kind, level: projection.level) }
+    private var opensDetails: Bool { projection.completed || !item.lifecycle.isScheduled(day) }
+    private var fill: Color { ProgressionSkin.fill(for: item.kind, level: projection.level, scheduled: item.lifecycle.schedule != nil) }
 
     private var daily: FieldDailyIndicator {
         FieldDailyIndicator(status: item.status(on: day), completed: projection.completed)
     }
     private var statusDiameter: CGFloat { textSize.isAccessibilitySize ? 34 : 32 }
-    private var ink: Color { ProgressionSkin.ink(for: item.kind, level: projection.level) }
+    private var ink: Color { ProgressionSkin.ink(for: item.kind, level: projection.level, scheduled: item.lifecycle.schedule != nil) }
     private var type: String { item.kind == .doItem ? "DO" : "AVOID" }
     private var provisional: Bool { display.provisional && projection.provisionalDays > 0 && !projection.completed }
+    private var retirementWarning: Bool {
+        guard item.lifecycle.schedule != nil, projection.level == 0, !item.isRetired else { return false }
+        return !item.lifecycle.isScheduled(day) && item.lifecycle.isScheduled(day.advanced(by: 1))
+    }
     private var forecast: ProgressionForecast? { display.clocks ? projection.forecast : nil }
     private var accessibleStatus: String {
         var values: [String]
         if projection.completed {
             values = [daily.accessibilityValue]
         } else if day < item.lifecycle.start {
-            values = ["Level 1, next cycle starts tomorrow"]
+            values = ["Level \(projection.level), next cycle starts tomorrow"]
         } else {
-            values = ["Level \(projection.level)", daily.accessibilityValue]
+            values = ["Level \(projection.level)", item.lifecycle.isScheduled(day) ? daily.accessibilityValue : "Unscheduled today"]
             if provisional { values.append("Includes provisional avoidance") }
             if display.clocks, let forecast {
                 if let days = forecast.days {
-                    values.append("\(days) estimated successful \(days == 1 ? "day" : "days") to level \(forecast.nextLevel)")
+                    values.append("\(days) estimated successful \(item.lifecycle.schedule == nil ? (days == 1 ? "day" : "days") : (days == 1 ? "opportunity" : "opportunities")) to level \(forecast.nextLevel)")
                     if forecast.nextLevel == 7 && item.kind == .avoidItem { values.append("Completion requires confirmation") }
                 } else {
                     values.append("Completion awaiting confirmation")
                 }
             }
         }
+        if retirementWarning { values.append("Missing tomorrow’s scheduled opportunity will retire this practice") }
         return values.joined(separator: ", ")
     }
 
@@ -144,6 +149,15 @@ struct BarView: View {
             }
         }
         .foregroundStyle(ink)
+        .overlay(alignment: .topLeading) {
+            if retirementWarning {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 9, weight: .semibold))
+                    .padding(3)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
         .background(fill)
     }
 

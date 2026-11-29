@@ -10,6 +10,9 @@ struct ItemDetailsView: View {
     @State private var showsArchiveConfirmation = false
     @State private var guideExpanded = false
     @Environment(\.dismiss) private var dismiss
+    @State private var showsSchedule = false
+    @State private var proposedSchedule = PracticeSchedule.daily
+
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -30,7 +33,7 @@ struct ItemDetailsView: View {
                     } header: {
                         Text("Practice established")
                     } footer: {
-                        Text("You established this behavior. Move it to the archive with its history, or start another 30-day cycle tomorrow.")
+                        Text("You established this behavior. Move it to the archive with its history, or begin another practice cycle tomorrow.")
                     }
                 } else if item.isRetired && projection.completed {
                     Section {
@@ -43,23 +46,38 @@ struct ItemDetailsView: View {
                     }
                     .listRowBackground(theme.surface)
                     LabeledContent("State", value: projection.completed ? "Level 7 · Established" : "Level \(projection.level)")
-                    LabeledContent("Cycle length", value: "\(projection.target.rawValue) days")
+                    LabeledContent("Schedule", value: item.lifecycle.schedule?.title ?? "Daily")
+                    if let schedule = item.lifecycle.schedule {
+                        LabeledContent("Ideal cycle", value: "\(schedule.goal) opportunities")
+                        if !item.isRetired && !projection.completed {
+                            let next = schedule.next(onOrAfter: store.today, starting: item.lifecycle.start)
+                            LabeledContent("Next opportunity", value: next.formatted())
+                        }
+                    } else {
+                        LabeledContent("Cycle length", value: "\(projection.target.rawValue) days")
+                    }
+                    if !projection.completed {
+                        Button("Change schedule") {
+                            proposedSchedule = item.lifecycle.schedule ?? .daily
+                            showsSchedule = true
+                        }
+                    }
                     if store.today < item.lifecycle.start {
                         Text("Your next cycle starts \(item.lifecycle.start.formatted()).")
                             .foregroundStyle(.secondary)
                     }
                     if let forecast = projection.forecast, !item.isRetired {
                         LabeledContent("Next level", value: forecast.days.map {
-                            "\($0) successful \($0 == 1 ? "day" : "days")"
+                            "\($0) successful \(item.lifecycle.schedule == nil ? ($0 == 1 ? "day" : "days") : ($0 == 1 ? "opportunity" : "opportunities"))"
                         } ?? "Awaiting confirmation")
                     }
-                    if projection.position.canRecover && !projection.completed && !item.isRetired {
-                        Label(projection.position.recovering ? "Recovery is accelerating" : "Recovery available",
+                    if projection.canRecover && !projection.completed && !item.isRetired {
+                        Label(projection.recovering ? "Recovering toward previous progress" : "Recovery available",
                               systemImage: "arrow.up.right")
                     }
                     if item.isRetired {
                         if let archived = item.lifecycle.closedOn {
-                            LabeledContent("Archived on", value: archived.formatted())
+                            LabeledContent(item.lifecycle.automaticallyRetired == true ? "Retired on" : "Archived on", value: archived.formatted())
                         } else {
                             Label("Archived", systemImage: "archivebox")
                         }
@@ -98,7 +116,7 @@ struct ItemDetailsView: View {
                 if !projection.completed {
                     Section {
                         if item.isRetired {
-                            Button("Restore archived item") {
+                            Button(item.lifecycle.automaticallyRetired == true ? "Resume" : "Restore archived item") {
                                 if store.setArchived(false, for: itemID) { dismiss() }
                             }
                         } else {
@@ -133,16 +151,37 @@ struct ItemDetailsView: View {
             .sheet(isPresented: $showsReconciliation) {
                 NavigationStack { AvoidReconciliationView(store: store, itemID: itemID, attempt: nil) }
             }
+            .sheet(isPresented: $showsSchedule) {
+                NavigationStack {
+                    Form {
+                        ScheduleFields(schedule: $proposedSchedule,
+                                       anchor: max(store.today, (item.lifecycle.closedOn ?? store.today).advanced(by: 1)))
+                        Text("Changing the schedule starts a new cycle and keeps the current cycle in history.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button("Start new cycle") {
+                            if store.startSchedule(proposedSchedule, for: itemID) { showsSchedule = false }
+                        }
+                        .disabled(!proposedSchedule.valid || item.lifecycle.schedule == proposedSchedule)
+                    }
+                    .tint(theme.ink)
+                    .toolbar {
+                        ToolbarItem(placement: .principal) { ItemContextTitle(title: "Schedule", kind: item.kind) }
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showsSchedule = false }.tint(.primary)
+                        }
+                    }
+                }
+            }
             .sheet(isPresented: $showsReactivation) {
                 NavigationStack {
                     Form {
-                        Button("Start at Level 1") {
+                        Button("Start at Level 0") {
                             if store.reactivate(itemID) {
                                 showsReactivation = false
                                 dismiss()
                             }
                         }
-                        Text("A fresh 30-day cycle starts at Level 1. Your previous practice stays in history.")
+                        Text("A fresh cycle starts at Level 0. Your previous practice stays in history.")
                             .font(.footnote).foregroundStyle(.secondary)
                             .listRowBackground(theme.surface)
                     }
@@ -182,9 +221,9 @@ struct FieldReadingGuide: View {
     static let entries = [
         (text: "DO marks a completion. AVOID marks a violation.", icon: "hand.tap"),
         (text: "The bar color shows the current level. Gold is Level 7.", icon: "square.stack"),
-        (text: "The clock estimates successful days to the next level. Its ring shows progress within this level.", icon: "circle"),
+        (text: "The clock estimates successful opportunities to the next level. Its ring shows progress within this level.", icon: "circle"),
         (text: "A dotted circle marks today’s provisional avoidance or earlier unconfirmed avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
-        (text: "Setbacks can lower the level. Success speeds up recovery until the previous best is reached.", icon: "arrow.up.right"),
+        (text: "Setbacks can lower the level. Recovery is fastest when you first resume after a substantial setback.", icon: "arrow.up.right"),
         (text: "Gold means a behavior is established. Tap it to move on or keep practicing.", icon: "checkmark.circle"),
         (text: "Archived items stay in history and leave the active Field.", icon: "archivebox"),
     ]

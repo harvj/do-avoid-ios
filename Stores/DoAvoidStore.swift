@@ -67,11 +67,24 @@ final class DoAvoidStore: ObservableObject {
         if current != today { today = current }
     }
 
+    func civilDayChanged() {
+        refreshToday()
+        var next = items
+        for index in next.indices {
+            next[index].finalizeScheduledHistory(on: today, confirmAvoidance: false)
+        }
+        if next != items { _ = commit(next) }
+    }
+
     func foreground() {
         refreshToday()
         let yesterday = today.advanced(by: -1)
         var next = items
         for index in next.indices where !next[index].isRetired && next[index].lifecycle.trophy == nil {
+            if next[index].lifecycle.schedule != nil {
+                next[index].finalizeScheduledHistory(on: today, confirmAvoidance: true)
+                continue
+            }
             let entry = next[index].entries[yesterday]
             if next[index].kind == .avoidItem, yesterday >= next[index].lifecycle.start,
                entry?.isMarked != true, entry?.avoidConfirmed == nil {
@@ -79,15 +92,17 @@ final class DoAvoidStore: ObservableObject {
             }
             next[index].awardIfEligible(on: today)
         }
-        if next != items { commit(next) }
+        if next != items { _ = commit(next) }
     }
 
     @discardableResult
-    func createItem(title: String, kind: DoAvoidKind) -> Bool {
+    func createItem(title: String, kind: DoAvoidKind, schedule: PracticeSchedule = .daily) -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return false }
+        guard !title.isEmpty, schedule.valid else { return false }
         refreshToday()
-        return commit(items + [DoAvoidItem(title: title, kind: kind, createdAt: now(), timeZone: timeZone())])
+        var item = DoAvoidItem(title: title, kind: kind, createdAt: now(), timeZone: timeZone())
+        item.enableSchedule(schedule)
+        return commit(items + [item])
     }
 
     @discardableResult
@@ -95,7 +110,7 @@ final class DoAvoidStore: ObservableObject {
         refreshToday()
         let day = today
         guard let item = items.first(where: { $0.id == itemID }), !item.isRetired,
-              item.lifecycle.trophy == nil, day >= item.lifecycle.start else { return false }
+              item.lifecycle.trophy == nil, item.lifecycle.isScheduled(day) else { return false }
         return updateItem(itemID) {
             $0.toggleMarked(on: day)
             $0.awardIfEligible(on: day)
@@ -129,7 +144,7 @@ final class DoAvoidStore: ObservableObject {
             if archived {
                 $0.archive(on: today)
             } else {
-                $0.reactivate(on: today, target: .thirty)
+                $0.reactivate(on: today, target: .thirty, schedule: item.lifecycle.schedule ?? .daily)
             }
         }
     }
@@ -141,15 +156,15 @@ final class DoAvoidStore: ObservableObject {
               item.lifecycle.trophy != nil else { return false }
         return updateItem(itemID) {
             $0.archive(on: today)
-            if continuing { $0.reactivate(on: today, target: .thirty) }
+            if continuing { $0.reactivate(on: today, target: .thirty, schedule: item.lifecycle.schedule ?? .daily) }
         }
     }
 
     @discardableResult
     func reactivate(_ itemID: UUID) -> Bool {
         refreshToday()
-        guard items.contains(where: { $0.id == itemID && $0.isRetired }) else { return false }
-        return updateItem(itemID) { $0.reactivate(on: today, target: .thirty) }
+        guard let item = items.first(where: { $0.id == itemID && $0.isRetired }) else { return false }
+        return updateItem(itemID) { $0.reactivate(on: today, target: .thirty, schedule: item.lifecycle.schedule ?? .daily) }
     }
 
     @discardableResult
@@ -171,11 +186,21 @@ final class DoAvoidStore: ObservableObject {
         return updateItem(itemID) {
             for offset in 0...first.distance(to: last) {
                 let day = first.advanced(by: offset)
-                if entries[day]?.isMarked != true && entries[day]?.avoidConfirmed != true {
+                if item.lifecycle.isScheduled(day), entries[day]?.isMarked != true && entries[day]?.avoidConfirmed != true {
                     $0.applyCorrection(.successful, on: day, today: today, timestamp: timestamp)
                 }
             }
             $0.awardIfEligible(on: today)
+        }
+    }
+
+    func startSchedule(_ schedule: PracticeSchedule, for itemID: UUID) -> Bool {
+        refreshToday()
+        guard schedule.valid, let item = items.first(where: { $0.id == itemID }),
+              item.lifecycle.trophy == nil, item.lifecycle.schedule != schedule else { return false }
+        return updateItem(itemID) {
+            if !$0.isRetired { $0.archive(on: today) }
+            $0.reactivate(on: today, target: .thirty, schedule: schedule)
         }
     }
 

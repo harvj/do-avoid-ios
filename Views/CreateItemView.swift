@@ -9,6 +9,8 @@ struct CreateItemView: View {
     @State private var title = ""
     @State private var kind: DoAvoidKind = .doItem
 
+    @State private var schedule = PracticeSchedule.daily
+
     private var theme: ItemPresentationTheme { ItemPresentationTheme(kind: kind, colorScheme: colorScheme) }
     private var accent: Color { theme.accent }
     private var support: Color { theme.support }
@@ -54,8 +56,13 @@ struct CreateItemView: View {
                 .background(theme.surface,
                             in: RoundedRectangle(cornerRadius: 18))
 
+                ScheduleFields(schedule: $schedule, anchor: store.today)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(15)
+                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
+
                 Button {
-                    if store.createItem(title: title, kind: kind) { onDone() }
+                    if store.createItem(title: title, kind: kind, schedule: schedule) { onDone() }
                 } label: {
                     Text(kind == .doItem ? "Add DO" : "Add AVOID")
                         .font(.body.weight(.semibold))
@@ -66,7 +73,7 @@ struct CreateItemView: View {
                                     in: RoundedRectangle(cornerRadius: 11))
                 }
                 .buttonStyle(.plain)
-                .disabled(invalidTitle)
+                .disabled(invalidTitle || !schedule.valid)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(maxWidth: 480)
@@ -108,6 +115,39 @@ struct CreateItemView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct ScheduleFields: View {
+    @Binding var schedule: PracticeSchedule
+    let anchor: CivilDay
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Schedule", selection: Binding(get: { schedule.cadence }, set: {
+                schedule = PracticeSchedule(cadence: $0, weekdays: schedule.weekdays)
+            })) {
+                ForEach(PracticeSchedule.Cadence.allCases) { cadence in
+                    Text(cadence.title).tag(cadence)
+                }
+            }
+            .pickerStyle(.menu)
+            if schedule.cadence == .custom {
+                ForEach(Array(Calendar.current.weekdaySymbols.enumerated()), id: \.offset) { index, name in
+                    Toggle(name, isOn: Binding(get: { schedule.weekdays.contains(index + 1) }, set: { selected in
+                        if selected { schedule.weekdays.insert(index + 1) }
+                        else { schedule.weekdays.remove(index + 1) }
+                    }))
+                }
+            }
+            if schedule.valid {
+                Text("First opportunity: \(schedule.next(onOrAfter: anchor, starting: anchor).formatted())")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("Select at least one weekday.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

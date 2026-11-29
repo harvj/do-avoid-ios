@@ -15,40 +15,27 @@ enum ScheduleExperiment {
 
         var id: Self { self }
 
-        var opportunitiesPerWeek: Double {
+        private var practiceSchedule: PracticeSchedule {
             switch self {
-            case .weekly: return 1
-            case .twiceWeekly: return 2
-            case .mwf: return 3
-            case .alternate: return 3.5
-            case .fourWeekdays: return 4
-            case .weekdays: return 5
-            case .sixWeekdays: return 6
-            case .daily: return 7
+            case .weekly: return PracticeSchedule(cadence: .custom, weekdays: [2])
+            case .twiceWeekly: return PracticeSchedule(cadence: .custom, weekdays: [3, 6])
+            case .mwf: return PracticeSchedule(cadence: .custom, weekdays: [2, 4, 6])
+            case .alternate: return PracticeSchedule(cadence: .alternate)
+            case .fourWeekdays: return PracticeSchedule(cadence: .custom, weekdays: [2, 3, 5, 7])
+            case .weekdays: return PracticeSchedule(cadence: .custom, weekdays: Set(2...6))
+            case .sixWeekdays: return PracticeSchedule(cadence: .custom, weekdays: Set(2...7))
+            case .daily: return .daily
             }
         }
 
-        var goal: Int { ScheduleExperiment.goal(frequency: opportunitiesPerWeek) }
+        var goal: Int { practiceSchedule.goal }
 
         func includes(_ day: CivilDay, starting start: CivilDay) -> Bool {
-            guard day >= start else { return false }
-            let weekday = ScheduleExperiment.calendar.component(.weekday, from: day.utcDate)
-            switch self {
-            case .weekly: return weekday == 2
-            case .twiceWeekly: return weekday == 3 || weekday == 6
-            case .mwf: return [2, 4, 6].contains(weekday)
-            case .alternate: return start.distance(to: day).isMultiple(of: 2)
-            case .fourWeekdays: return [2, 3, 5, 7].contains(weekday)
-            case .weekdays: return (2...6).contains(weekday)
-            case .sixWeekdays: return (2...7).contains(weekday)
-            case .daily: return true
-            }
+            practiceSchedule.includes(day, starting: start)
         }
 
         func next(onOrAfter day: CivilDay, starting start: CivilDay) -> CivilDay {
-            var candidate = max(day, start)
-            while !includes(candidate, starting: start) { candidate = candidate.advanced(by: 1) }
-            return candidate
+            practiceSchedule.next(onOrAfter: day, starting: start)
         }
     }
 
@@ -126,42 +113,7 @@ enum ScheduleExperiment {
         case awaitingConfirmation = "Awaiting confirmation"
     }
 
-    struct Position {
-        private(set) var progress = 0.0
-        private(set) var highWater = 0.0
-        private(set) var failures = 0
-        private(set) var recoveryRun = 0
-        private var setbackStart = 0.0
-        private(set) var retired = false
-
-        static func horizon(at position: Double, goal: Int, base: Double = 4) -> Double {
-            base + 2 * position / Double(goal)
-        }
-
-        mutating func advance(success: Bool, goal: Int) {
-            guard !retired else { return }
-            if success {
-                failures = 0
-                let gap = highWater - progress
-                if gap > 0 {
-                    recoveryRun += 1
-                    progress = min(highWater, progress + max(1, gap / 2))
-                } else {
-                    recoveryRun = 0
-                    progress = min(Double(goal), progress + 1)
-                    highWater = progress
-                }
-            } else {
-                let wasLevelZero = ScheduleExperiment.level(progress: progress, goal: goal) == 0
-                if failures == 0 { setbackStart = progress }
-                failures += 1
-                recoveryRun = 0
-                let elapsed = min(1, Double(failures) / Self.horizon(at: setbackStart, goal: goal))
-                progress = setbackStart * (1 - elapsed * elapsed)
-                retired = wasLevelZero
-            }
-        }
-    }
+    typealias Position = ScheduledPosition
 
     struct Row: Identifiable {
         let date: CivilDay
@@ -185,23 +137,9 @@ enum ScheduleExperiment {
 
     static let start = LabScenario.start
     static let comparison: [Schedule] = [.weekly, .mwf, .daily]
-    private static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = CivilDay.utc
-        return calendar
-    }()
-
-    static func goal(frequency: Double) -> Int {
-        Int((9 + 3 * frequency).rounded(.toNearestOrAwayFromZero))
-    }
-
-    static func milestones(goal: Int) -> [Int] {
-        [0, 1] + (1...6).map { ($0 * goal + 5) / 6 }
-    }
-
-    static func level(progress: Double, goal: Int) -> Int {
-        milestones(goal: goal).lastIndex { Double($0) <= progress + 1e-9 } ?? 0
-    }
+    static func goal(frequency: Double) -> Int { PracticeSchedule.goal(frequency: frequency) }
+    static func milestones(goal: Int) -> [Int] { PracticeSchedule.milestones(goal: goal) }
+    static func level(progress: Double, goal: Int) -> Int { PracticeSchedule.level(progress: progress, goal: goal) }
 
     static func run(
         schedule: Schedule, pattern: Pattern, starting start: CivilDay = Self.start,

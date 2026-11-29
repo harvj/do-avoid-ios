@@ -1,6 +1,45 @@
 import XCTest
 
 final class FieldInteractionTests: XCTestCase {
+    @MainActor
+    func testAVOIDFieldAfterOpening() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = try ownerFixture()
+        app.launch()
+        XCTAssertTrue(app.buttons["Details for Muffins"].waitForExistence(timeout: 8))
+        let muffins = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@", "Muffins", "Details for")).firstMatch
+        let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Level 1"), object: muffins)
+        XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
+        XCTAssertFalse(app.buttons["Details for M&Ms"].exists)
+        capture("Muffins L1 Field")
+    }
+
+    @MainActor
+    private func ownerFixture() throws -> XCUIApplication {
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: yesterday)
+        let civilDate = parts.year! * 10_000 + parts.month! * 100 + parts.day!
+        let items: [[String: Any]] = ["M&Ms", "Muffins"].map { title in
+            ["id": UUID().uuidString, "title": title, "kind": "avoidItem", "createdDay": civilDate,
+             "createdAt": yesterday.timeIntervalSinceReferenceDate, "isRetired": false,
+             "lifecycle": ["start": civilDate, "target": 30], "pastLifecycles": [],
+             "entries": title == "M&Ms" ? [["id": UUID().uuidString, "day": civilDate, "isMarked": true]] : []]
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = String(decoding: try JSONSerialization.data(
+            withJSONObject: ["version": 4, "items": items]), as: UTF8.self)
+        return app
+    }
+
+    @MainActor
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     #if DOAVOID_LAB
     @MainActor
     func testScheduledLabShowsRecoveryRetirementAndRestart() {
@@ -87,16 +126,16 @@ final class FieldInteractionTests: XCTestCase {
         app.buttons.containing(.staticText, identifier: "Gold Do").firstMatch.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Archived on")).firstMatch.exists)
         app.buttons["Practice again"].tap()
-        app.buttons["Start at Level 1"].tap()
+        app.buttons["Start at Level 0"].tap()
         app.buttons["Done"].tap()
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Gold Do"))
             .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
-        XCTAssertTrue((bar.value as? String)?.contains("Level 1, next cycle starts tomorrow") == true)
+        XCTAssertTrue((bar.value as? String)?.contains("Level 0, next cycle starts tomorrow") == true)
     }
 
     @MainActor
-    func testKeepPracticingReturnsSameBarToLevelOne() throws {
+    func testKeepPracticingReturnsSameBarToLevelZero() throws {
         let app = try launch(goldOnly: true)
         let details = app.buttons["Details for Gold Do"]
         details.tap()
@@ -105,7 +144,9 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "Details for Gold Do").count, 1)
         let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@", "Gold Do"))
             .matching(NSPredicate(format: "NOT label BEGINSWITH[c] %@", "Details for")).firstMatch
-        XCTAssertEqual(bar.value as? String, "Level 1, next cycle starts tomorrow")
+        let status = bar.value as? String ?? ""
+        XCTAssertTrue(status.contains("Level 0, next cycle starts tomorrow"))
+        XCTAssertTrue(status.contains("Missing tomorrow’s scheduled opportunity will retire"))
     }
 
     @MainActor
@@ -412,7 +453,7 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
-    func testThemedCreationUsesFixedThirtyDayCycle() throws {
+    func testThemedCreationWithSchedule() throws {
         let app = try launch(empty: true)
         app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add New")).firstMatch.tap()
         XCTAssertFalse(app.buttons["30 days"].exists)
@@ -421,6 +462,12 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["90 days"].exists)
         XCTAssertTrue(app.buttons["AVOID"].isSelected)
         XCTAssertFalse(app.buttons["Add AVOID"].isEnabled)
+        let schedule = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Schedule")).firstMatch
+        XCTAssertTrue(schedule.exists)
+        schedule.tap()
+        app.buttons["Weekly"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "First opportunity:")).firstMatch.exists)
+        capture("New AVOID weekly schedule")
         let title = app.textFields["Avoid what?"]
         title.tap()
         title.typeText("Late coffee")
@@ -432,7 +479,7 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["Details for Late coffee"].exists)
         app.buttons["field.filter.AVOIDs"].tap()
         app.buttons["Details for Late coffee"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "30 days")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "12 opportunities")).firstMatch.exists)
     }
 
     @MainActor

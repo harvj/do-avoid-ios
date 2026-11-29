@@ -2,6 +2,18 @@ import XCTest
 
 final class HistoryInteractionTests: XCTestCase {
     @MainActor
+    func testPersistedScheduledAVOIDHistory() throws {
+        let app = try launch(appearance: "Glass", ownerExamples: true)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.segmentedControls["history.type"].buttons["AVOIDs"].tap()
+        let mAndMs = cell("M&Ms", daysAgo: 1, app: app)
+        XCTAssertTrue((mAndMs.value as? String)?.contains("Unsuccessful, Level 0") == true)
+        let muffins = editable("Muffins", daysAgo: 1, app: app)
+        XCTAssertTrue((muffins.value as? String)?.contains("Successful, Level 1") == true)
+        attach("M&Ms L0 and Muffins L1 history", app)
+    }
+
+    @MainActor
     func testHistoricalLevelLabelsAcrossZoom() throws {
         let app = try launch(appearance: "Glass")
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -373,7 +385,7 @@ final class HistoryInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(appearance: String, many: Bool = false, palette: Bool = false) throws -> XCUIApplication {
+    private func launch(appearance: String, many: Bool = false, palette: Bool = false, ownerExamples: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let calendar = Calendar.current
@@ -411,6 +423,14 @@ final class HistoryInteractionTests: XCTestCase {
                  entries: (3...22).map { entry($0, marked: $0 == 6 || $0 == 7, confirmed: $0 == 6 || $0 == 7 ? nil : true) }),
             item("Old habit", "avoidItem", age: many ? 1_600 : 22, entries: [], closed: 17),
         ]
+        if ownerExamples {
+            items = ["M&Ms", "Muffins"].map { title in
+                var sample = item(title, "avoidItem", age: 1, entries: title == "M&Ms" ? [entry(1, marked: true)] : [])
+                sample["lifecycle"] = ["start": stamp(1), "target": 30,
+                                       "schedule": ["cadence": "daily", "weekdays": []]]
+                return sample
+            }
+        }
         if palette {
             items = ["doItem", "avoidItem"].map { kind in
                 let avoid = kind == "avoidItem"

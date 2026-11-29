@@ -3,6 +3,108 @@ import XCTest
 
 final class LifecycleStoreTests: XCTestCase {
     @MainActor
+    func testV4MigrationAndBackupKeepClosedCyclesAndProvenance() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let start = CivilDay(containing: Date(timeIntervalSince1970: 1_735_689_600), in: CivilDay.utc)
+        let today = start.advanced(by: 31)
+        var archived = DoAvoidItem(title: "Archived reading", kind: .doItem, createdAt: start.utcDate, timeZone: CivilDay.utc)
+        for offset in 0..<30 { archived.toggleMarked(on: start.advanced(by: offset)) }
+        archived.awardIfEligible(on: start.advanced(by: 29))
+        archived.archive(on: start.advanced(by: 30))
+        var active = DoAvoidItem(title: "M&Ms", kind: .avoidItem,
+                                 createdAt: start.advanced(by: 30).utcDate, timeZone: CivilDay.utc)
+        let yesterday = today.advanced(by: -1)
+        XCTAssertTrue(active.applyCorrection(.unsuccessful, on: yesterday, today: yesterday, timestamp: yesterday.utcDate))
+        let items = try JSONSerialization.jsonObject(with: JSONEncoder().encode([archived, active]))
+        let v4 = try JSONSerialization.data(withJSONObject: ["version": 4, "items": items])
+        let path = directory.appendingPathComponent("doavoid.json")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try v4.write(to: path)
+        let store = DoAvoidStore(persistence: persistence, now: { today.utcDate }, timeZone: { CivilDay.utc })
+        XCTAssertEqual(store.items[0], archived)
+        XCTAssertEqual(store.items[1].corrections, active.corrections)
+        XCTAssertEqual(store.items[1].lifecycle.schedule, .daily)
+        store.foreground()
+        XCTAssertTrue(store.items[1].isRetired)
+        let saved = store.items
+        _ = try persistence.save(saved, replacing: Data(contentsOf: path))
+        try Data("invalid".utf8).write(to: path)
+        let restored = try persistence.load(asOf: today)
+        XCTAssertTrue(restored.didRecoverBackup)
+        XCTAssertEqual(restored.items, saved)
+        XCTAssertEqual(restored.items[0].trophyCount, 1)
+        XCTAssertEqual(restored.items[1].entries[yesterday], active.entries[yesterday])
+    }
+
+    @MainActor
+    func testPersistedAVOIDRolloverAndRetirement() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        var now = Date(timeIntervalSince1970: 1_735_689_600)
+        let store = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
+        let start = store.today
+        XCTAssertTrue(store.createItem(title: "M&Ms", kind: .avoidItem))
+        XCTAssertTrue(store.createItem(title: "Muffins", kind: .avoidItem))
+        XCTAssertTrue(store.createItem(title: "Read", kind: .doItem))
+        let ids = store.items.map(\.id)
+        XCTAssertEqual(store.items.map { $0.projection(on: start).level }, [0, 0, 0])
+        XCTAssertTrue(store.toggleToday(for: ids[0]))
+        XCTAssertTrue(store.toggleToday(for: ids[2]))
+        XCTAssertEqual(store.items[2].projection(on: start).level, 1)
+        XCTAssertFalse(store.items[0].isRetired)
+        now = start.advanced(by: 1).utcDate
+        store.civilDayChanged()
+        XCTAssertTrue(store.items[0].isRetired)
+        XCTAssertEqual(store.items[0].lifecycle.closedOn, start)
+        XCTAssertEqual(HistoryRow(item: store.items[0], today: store.today)[start].level, 0)
+        XCTAssertEqual(store.items[1].projection(on: store.today).level, 1)
+        XCTAssertNil(store.items[1].entries[start])
+        XCTAssertTrue(HistoryRow(item: store.items[1], today: store.today)[start].provisionalLevel)
+
+        let reopened = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
+        reopened.foreground()
+        XCTAssertEqual(reopened.items[0].entries[start]?.isMarked, true)
+        XCTAssertEqual(reopened.items[1].entries[start]?.avoidConfirmed, true)
+        XCTAssertEqual(reopened.items[1].outcome(on: reopened.today, asOf: reopened.today), .provisional)
+        let finalized = reopened.items
+        reopened.foreground()
+        XCTAssertEqual(reopened.items, finalized)
+        XCTAssertTrue(reopened.reactivate(ids[0]))
+        XCTAssertEqual(reopened.items[0].lifecycle.schedule, .daily)
+        XCTAssertEqual(reopened.items[0].projection(on: reopened.today).level, 0)
+        XCTAssertEqual(reopened.items[0].pastLifecycles[0].entries.first?.isMarked, true)
+    }
+
+    @MainActor
+    func testScheduledWeekdaysDrivePersistedProgression() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        var now = Date(timeIntervalSince1970: 1_735_689_600)
+        let store = DoAvoidStore(persistence: persistence, now: { now }, timeZone: { CivilDay.utc })
+        let mwf = PracticeSchedule(cadence: .custom, weekdays: [2, 4, 6])
+        let alternate = PracticeSchedule(cadence: .alternate)
+        let weekly = PracticeSchedule(cadence: .weekly)
+        XCTAssertTrue(store.createItem(title: "MWF", kind: .avoidItem, schedule: mwf))
+        XCTAssertTrue(store.createItem(title: "Weekly", kind: .avoidItem, schedule: weekly))
+        XCTAssertTrue(store.createItem(title: "Alternate", kind: .avoidItem, schedule: alternate))
+        let first = store.today
+        now = first.advanced(by: 7).utcDate
+        store.foreground()
+        XCTAssertEqual(store.items.map { $0.entries.count }, [3, 1, 4])
+        XCTAssertEqual(store.items.map { $0.projection(on: store.today).level }, [2, 1, 2])
+        XCTAssertEqual(try persistence.load().items.map(\.lifecycle.schedule), [mwf, weekly, alternate])
+        let id = store.items[0].id
+        XCTAssertTrue(store.startSchedule(weekly, for: id))
+        XCTAssertEqual(store.items[0].id, id)
+        XCTAssertEqual(store.items[0].pastLifecycles[0].lifecycle.schedule, mwf)
+        XCTAssertEqual(store.items[0].projection(on: store.today).level, 0)
+    }
+
+    @MainActor
     func testNewItemsAlwaysUseThirtyDayCycles() throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -14,7 +116,7 @@ final class LifecycleStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testOpeningAcknowledgesOnlyYesterdayAcrossDSTAndRespectsCorrections() throws {
+    func testOpeningAcknowledgesElapsedDaysAcrossDSTAndRespectsCorrections() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -29,9 +131,9 @@ final class LifecycleStoreTests: XCTestCase {
         let yesterday = store.today.advanced(by: -1)
         XCTAssertEqual(first.distance(to: yesterday), 2)
         XCTAssertEqual(store.items[0].entries[yesterday]?.avoidConfirmed, true)
-        XCTAssertNil(store.items[0].entries[first])
-        XCTAssertNil(store.items[0].entries[first.advanced(by: 1)])
-        XCTAssertEqual(store.items[0].projection(on: store.today).provisionalDays, 2)
+        XCTAssertEqual(store.items[0].entries[first]?.avoidConfirmed, true)
+        XCTAssertEqual(store.items[0].entries[first.advanced(by: 1)]?.avoidConfirmed, true)
+        XCTAssertEqual(store.items[0].projection(on: store.today).provisionalDays, 0)
         XCTAssertFalse(store.record(.provisional, for: id, on: yesterday))
         store.foreground()
         XCTAssertEqual(store.items[0].entries[yesterday]?.avoidConfirmed, true)
@@ -70,8 +172,9 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertEqual(store.items[0].outcome(on: first, asOf: store.today), .successful)
         XCTAssertEqual(store.items[0].corrections.last?.after?.avoidConfirmed, nil)
         XCTAssertTrue(store.record(.unsuccessful, for: original.id, on: first))
-        XCTAssertTrue(store.record(.successful, for: original.id, on: first))
-        XCTAssertEqual(try persistence.load().items[0].entries[first]?.avoidConfirmed, true)
+        XCTAssertTrue(store.items[0].isRetired)
+        XCTAssertFalse(store.record(.successful, for: original.id, on: first))
+        XCTAssertEqual(try persistence.load().items[0].entries[first]?.isMarked, true)
     }
 
     @MainActor
@@ -109,7 +212,7 @@ final class LifecycleStoreTests: XCTestCase {
         let item = try XCTUnwrap(store.items.first)
         let start = store.today
         now = start.advanced(by: 30).utcDate
-        store.foreground()
+        store.civilDayChanged()
         XCTAssertEqual(store.items[0].projection(on: store.today).level, 6)
         XCTAssertNil(store.items[0].lifecycle.trophy)
         XCTAssertTrue(store.confirmAvoidance(for: item.id, from: start, through: store.today.advanced(by: -1)))
@@ -127,7 +230,7 @@ final class LifecycleStoreTests: XCTestCase {
         XCTAssertTrue(store.reactivate(item.id))
         XCTAssertEqual(store.items[0].id, item.id)
         XCTAssertEqual(store.items[0].lifecycle.target, .thirty)
-        XCTAssertEqual(store.items[0].projection(on: store.today).level, 1)
+        XCTAssertEqual(store.items[0].projection(on: store.today).level, 0)
         XCTAssertEqual(store.items[0].projection(on: store.today).position.progress, 0)
         XCTAssertEqual(store.items[0].previousTrophies, 1)
         XCTAssertTrue(store.items[0].entries.isEmpty)
@@ -164,7 +267,7 @@ final class LifecycleStoreTests: XCTestCase {
         let returned = try XCTUnwrap(store.items.first)
         XCTAssertEqual(returned.id, item.id)
         XCTAssertEqual(returned.lifecycle.start, returnDay)
-        XCTAssertEqual(returned.projection(on: returnDay).level, 1)
+        XCTAssertEqual(returned.projection(on: returnDay).level, 0)
         XCTAssertEqual(returned.pastLifecycles, [PastLifecycle(lifecycle: archived.lifecycle, entries: archived.allEntriesSorted)])
 
         for offset in 0..<30 {
@@ -276,7 +379,7 @@ final class LifecycleStoreTests: XCTestCase {
             XCTAssertFalse(store.acknowledgeCompletion(for: original.id, continuing: true))
             if cycle < 10 {
                 XCTAssertEqual(store.items[0].lifecycle.start, choiceDay.advanced(by: 1))
-                XCTAssertEqual(store.items[0].projection(on: choiceDay).level, 1)
+                XCTAssertEqual(store.items[0].projection(on: choiceDay).level, 0)
                 XCTAssertFalse(store.toggleToday(for: original.id))
             }
         }

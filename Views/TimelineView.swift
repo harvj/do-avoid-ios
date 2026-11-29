@@ -701,7 +701,7 @@ private struct TimelineCell: View {
     private var printedCell: some View {
         ZStack {
             if let level = cell.level {
-                ProgressionSkin.fill(for: item.kind, level: level)
+                ProgressionSkin.fill(for: item.kind, level: level, scheduled: cell.usesScheduledLevels)
             } else {
                 Color.primary.opacity(cell.mark == .beforeCreation ? 0.035 : 0.085)
             }
@@ -710,7 +710,7 @@ private struct TimelineCell: View {
             } else if let symbol = cell.mark.symbol {
                 Image(systemName: symbol)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(cell.level.map { ProgressionSkin.ink(for: item.kind, level: $0) } ?? .secondary)
+                    .foregroundStyle(cell.level.map { ProgressionSkin.ink(for: item.kind, level: $0, scheduled: cell.usesScheduledLevels) } ?? .secondary)
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -730,7 +730,7 @@ private struct TimelineCell: View {
                         .font(.system(size: size, weight: .semibold, design: .monospaced))
                         .fixedSize()
                 }
-                .foregroundStyle(ProgressionSkin.ink(for: item.kind, level: level))
+                .foregroundStyle(ProgressionSkin.ink(for: item.kind, level: level, scheduled: cell.usesScheduledLevels))
                 .padding(max(2, size * 0.25))
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
@@ -740,7 +740,7 @@ private struct TimelineCell: View {
             if pending {
                 Image(systemName: "pencil.circle.fill")
                     .font(.caption2)
-                    .foregroundStyle(cell.level.map { ProgressionSkin.ink(for: item.kind, level: $0) } ?? .primary)
+                    .foregroundStyle(cell.level.map { ProgressionSkin.ink(for: item.kind, level: $0, scheduled: cell.usesScheduledLevels) } ?? .primary)
                     .padding(2)
                     .accessibilityHidden(true)
             }
@@ -749,7 +749,7 @@ private struct TimelineCell: View {
             if appearance == .glass, let level = cell.level {
                 let motion = GlassPaneMotion(pressed: pressed, reduceMotion: reduceMotion)
                 GlassOptics(material: GlassPaneMaterial(id: item.id, day: day),
-                            reflectionScale: ProgressionSkin.ink(for: item.kind, level: level) == .white ? 0.45 : 1,
+                            reflectionScale: ProgressionSkin.ink(for: item.kind, level: level, scheduled: cell.usesScheduledLevels) == .white ? 0.45 : 1,
                             compression: motion.compression, fourSided: true)
                     .clipped()
                     .animation(motion.animation, value: motion.compression)

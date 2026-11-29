@@ -1,7 +1,7 @@
 import Foundation
 
 struct PersistenceStore {
-    static let currentVersion = 4
+    static let currentVersion = 5
 
     enum Failure: LocalizedError {
         case unsupportedVersion(Int)
@@ -72,7 +72,7 @@ struct PersistenceStore {
                 return Loaded(items: decoded.items, primary: primary, didRecoverBackup: false)
             }
             try preserve(primary, as: "legacy")
-            let items = decoded.version < 3 ? migrate(decoded.items, asOf: day) : decoded.items
+            let items = migratedItems(decoded, asOf: day)
             let migrated = try encode(items)
             if let backup = try read(backupURL) {
                 try checkBackupVersion(backup)
@@ -95,10 +95,22 @@ struct PersistenceStore {
         if decoded.isLegacy {
             try preserve(backup, as: "legacy")
         }
-        let items = decoded.version < 3 ? migrate(decoded.items, asOf: day) : decoded.items
+        let items = migratedItems(decoded, asOf: day)
         let restored = decoded.isLegacy ? try encode(items) : backup
         try writeAtomically(restored, primaryURL)
         return Loaded(items: items, primary: restored, didRecoverBackup: true)
+    }
+
+    private func migratedItems(_ decoded: Decoded, asOf day: CivilDay) -> [DoAvoidItem] {
+        if decoded.version < 3 { return migrate(decoded.items, asOf: day) }
+        guard decoded.version == 4 else { return decoded.items }
+        return decoded.items.map { item in
+            guard !item.isRetired, item.lifecycle.closedOn == nil, item.lifecycle.trophy == nil,
+                  item.lifecycle.schedule == nil else { return item }
+            var upgraded = item
+            upgraded.enableSchedule(.daily, retirementFrom: max(item.lifecycle.start, day.advanced(by: -1)))
+            return upgraded
+        }
     }
 
     func save(_ items: [DoAvoidItem], replacing expectedPrimary: Data?) throws -> Data {
