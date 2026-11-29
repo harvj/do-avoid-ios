@@ -1,0 +1,32 @@
+Candidate source
+b7fa8970282c428c21b6eee206004af47c81c197
+
+production
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.007 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testConsolidationKeepsEveryCompletedCycle]' passed (0.000 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testFieldRowsDisplayIndividualTiersInOrderAndBoundLargeCollections]' passed (0.000 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testAccumulatedCollectionPreservesControlsAndPreference]' passed (20.374 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testGlassPersistsAndCancelledPressKeepsDailyState]' passed (34.184 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (14.482 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (23.713 seconds).
+** TEST SUCCEEDED **
+
+dev
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.007 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testConsolidationKeepsEveryCompletedCycle]' passed (0.000 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testFieldRowsDisplayIndividualTiersInOrderAndBoundLargeCollections]' passed (0.000 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testAccumulatedCollectionPreservesControlsAndPreference]' passed (20.412 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testGlassPersistsAndCancelledPressKeepsDailyState]' passed (34.277 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (14.566 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (23.783 seconds).
+** TEST SUCCEEDED **
+
+Simulator and unsigned device builds
+production-sim ** BUILD SUCCEEDED **
+production-device ** BUILD SUCCEEDED **
+dev-sim ** BUILD SUCCEEDED **
+dev-device ** BUILD SUCCEEDED **
+dev-installer ** BUILD SUCCEEDED **
+
+Visible trophies toggled while the five-item Flat fixture remained unchanged
+Clock, daily status and details regions: zero differing pixels in each.

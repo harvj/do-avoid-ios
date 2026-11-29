@@ -57,3 +57,5 @@ Trophy consolidation was tested at 0, 1, 4, 5, 6, 9, 10, 17, 25 and 30 cycles. T
 Two separate 365-day exports produced identical replay reports, frame manifests, selected PNGs and contact sheets. AVFoundation decoded both videos from each export. The sampled first and last decoded frames matched byte for byte across exports. The encoded MP4 files themselves differed at the byte level.
 
 [Selected test transcript](test-results.txt). The candidate is ready for an owner-approved in-place Dev update with the existing wireless installer. The bundle identity and storage version are unchanged. Physical swipe and haptic confirmation and release approval are still pending.
+
+The [accumulated-trophy review](../accumulated-trophies/) contains the updated 750-day videos and centered trophy rows. This earlier evidence records the initial tier implementation.
