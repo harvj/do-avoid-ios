@@ -208,7 +208,7 @@ struct ProgressionLab: View {
 }
 private struct ScheduleExperimentLab: View {
     @State private var schedule: ScheduleExperiment.Schedule = .weekly
-    @State private var pattern: ScheduleExperiment.Pattern = .recovery
+    @State private var pattern: ScheduleExperiment.Pattern = .recoverAtZero
 
     var body: some View {
         let rows = ScheduleExperiment.run(schedule: schedule, pattern: pattern)
@@ -216,6 +216,7 @@ private struct ScheduleExperimentLab: View {
             Picker("Simulation", selection: $pattern) {
                 ForEach(ScheduleExperiment.Pattern.allCases) { Text($0.rawValue).tag($0) }
             }
+            .accessibilityIdentifier("lab.schedule.pattern")
             Picker("Calendar", selection: $schedule) {
                 ForEach(ScheduleExperiment.Schedule.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -228,45 +229,49 @@ private struct ScheduleExperimentLab: View {
                     plot(schedule)
                 }
             }
-            Text("Solid: confirmed. Dashed: includes older unconfirmed avoidance.")
+            Text("Solid: confirmed. Dashed: what-if older avoidance were confirmed.")
                 .font(.caption).foregroundStyle(.secondary)
 
             if let last = rows.last {
                 Text("\(schedule.rawValue) · L\(last.level) · \(last.phase.rawValue)")
                     .font(.headline)
+                    .accessibilityIdentifier("lab.schedule.result")
                 Text("Ideal \(schedule.goal) · \(last.elapsedOpportunities) elapsed opportunities · \(last.elapsedDays) calendar days")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
-                GridRow {
-                    Text("Date")
-                    Text("Opp.")
-                    Text("Outcome")
-                    Text("Level")
-                    Text("Run")
-                }
-                .fontWeight(.semibold)
+            LazyVStack(alignment: .leading, spacing: 7) {
+                traceRow("Date", "Opp.", "Outcome", "Level / progress", "Run")
+                    .fontWeight(.semibold)
                 Divider()
                 ForEach(rows) { row in
-                    GridRow {
-                        Text(row.date.formatted(includeYear: false))
-                        Text(row.opportunity.map(String.init) ?? "—")
-                        Text(row.event.rawValue)
-                            .foregroundStyle(row.event == .noOpportunity ? .secondary : .primary)
-                        Text("L\(row.level)")
-                        Text(runLabel(row))
-                    }
+                    traceRow(row.date.formatted(includeYear: false),
+                             row.opportunity.map(String.init) ?? "—",
+                             row.phase == .retired && row.event == .noOpportunity ? "Inactive" : row.event.rawValue,
+                             "L\(row.level) / \(row.confirmed.formatted(.number.precision(.fractionLength(2))))",
+                             runLabel(row))
+                        .foregroundStyle(row.event == .noOpportunity ? .secondary : .primary)
                 }
             }
             .font(.caption.monospacedDigit())
         }
-        .accessibilityIdentifier("lab.schedule.experiment")
+    }
+
+    private func traceRow(_ date: String, _ opportunity: String, _ outcome: String, _ level: String, _ run: String) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            Text(date).frame(width: 44, alignment: .leading)
+            Text(opportunity).frame(width: 34, alignment: .leading)
+            Text(outcome).frame(maxWidth: .infinity, alignment: .leading)
+            Text(level).frame(maxWidth: .infinity, alignment: .leading)
+            Text(run).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func runLabel(_ row: ScheduleExperiment.Row) -> String {
         if row.event == .noOpportunity || row.event == .todayProvisional { return "—" }
         if row.phase != .active { return row.phase.rawValue }
+        if row.warning { return "L0 warning" }
         if row.failureRun > 0 { return "F\(row.failureRun)" }
         if row.recoveryRun > 0 { return "R\(row.recoveryRun)" }
         return "—"

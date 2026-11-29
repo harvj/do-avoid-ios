@@ -1,6 +1,45 @@
 import XCTest
 
 final class FieldInteractionTests: XCTestCase {
+    #if DOAVOID_LAB
+    @MainActor
+    func testScheduledLabShowsRecoveryRetirementAndRestart() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = #"{"version":2,"items":[]}"#
+        app.launchArguments += ["--progression-lab", "--lab-schedule"]
+        app.launch()
+
+        let result = app.staticTexts["lab.schedule.result"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.label.contains("Established"))
+        let recovered = XCTAttachment(screenshot: app.screenshot())
+        recovered.name = "Recovery from zero"
+        recovered.lifetime = .keepAlways
+        add(recovered)
+
+        let pattern = app.buttons["lab.schedule.pattern"]
+        XCTAssertTrue(pattern.exists)
+        pattern.tap()
+        app.buttons["Sustained failures"].tap()
+        XCTAssertTrue(result.label.contains("L0 · Retired"))
+        let retired = XCTAttachment(screenshot: app.screenshot())
+        retired.name = "Retirement"
+        retired.lifetime = .keepAlways
+        add(retired)
+
+        pattern.tap()
+        app.buttons["Restart after retirement"].tap()
+        XCTAssertTrue(result.label.contains("L7 · Established"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "24 elapsed opportunities")).firstMatch.exists)
+        let restart = XCTAttachment(screenshot: app.screenshot())
+        restart.name = "Restart"
+        restart.lifetime = .keepAlways
+        add(restart)
+    }
+    #endif
+
     @MainActor
     func testFieldHidesAchievementsButDetailsPreservesAllTiers() throws {
         let app = try launch(trophyCollection: true)

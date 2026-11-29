@@ -14,11 +14,11 @@ struct SimulateScheduleProgression {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withFullDate]
-        var csv = ["schedule,pattern,date,opportunity,elapsed_opportunities,elapsed_calendar_days,outcome,confirmed,conditional,level,failure_run,recovery_run,phase"]
+        var csv = ["schedule,pattern,date,cycle,cycle_opportunity,opportunity,elapsed_opportunities,elapsed_calendar_days,outcome,confirmed,conditional,level,high_water,warning,failure_run,recovery_run,phase"]
         var summary = [
             "# Schedule simulation results", "",
             "The experiment starts on January 1, 2025. Each cell shows final level, confirmed position, elapsed scheduled opportunities, and inclusive calendar days.",
-            "Observations end after 365 civil days, at an explicit archive or establishment, or at the snapshot of an unfinished current day. Open and Awaiting confirmation are ongoing states.", "",
+            "Observations end after 365 civil days, at retirement, explicit archive, or establishment, or at the snapshot of an unfinished current day. Open and Awaiting confirmation are ongoing states.", "",
             "| Pattern | " + Experiment.Schedule.allCases.map { "\($0.rawValue) (\($0.goal))" }.joined(separator: " | ") + " |",
             "| " + Array(repeating: "---", count: Experiment.Schedule.allCases.count + 1).joined(separator: " | ") + " |"
         ]
@@ -30,9 +30,9 @@ struct SimulateScheduleProgression {
                 let last = rows.last!
                 for row in rows {
                     csv.append([schedule.rawValue, pattern.rawValue, formatter.string(from: row.date.utcDate),
-                                row.opportunity.map(String.init) ?? "", String(row.elapsedOpportunities), String(row.elapsedDays),
+                                String(row.cycle), String(row.cycleOpportunity), row.opportunity.map(String.init) ?? "", String(row.elapsedOpportunities), String(row.elapsedDays),
                                 row.event.rawValue, decimal(row.confirmed),
-                                decimal(row.conditional), String(row.level), String(row.failureRun),
+                                decimal(row.conditional), String(row.level), decimal(row.highWater), String(row.warning), String(row.failureRun),
                                 String(row.recoveryRun), row.phase.rawValue].joined(separator: ","))
                 }
                 let conditional = last.confirmed == last.conditional ? "" : " (conditional \(decimal(last.conditional)))"
@@ -42,8 +42,51 @@ struct SimulateScheduleProgression {
         }
         summary += ["", "The day-by-day CSV includes unscheduled rows, civil dates, failure and recovery runs, and the conditional estimate."]
         try (csv.joined(separator: "\n") + "\n").write(to: directory.appendingPathComponent("day-by-day.csv"), atomically: true, encoding: .utf8)
+        summary += calibration()
         try (summary.joined(separator: "\n") + "\n").write(to: directory.appendingPathComponent("simulation-results.md"), atomically: true, encoding: .utf8)
-        print("Verified schedules, milestones, recovery, date boundaries, open cycles, and production daily recurrence parity.")
+        print("Verified schedules, milestones, recovery, date boundaries, open cycles, retirement, restart, and recovery bounds.")
+    }
+
+    static func calibration() -> [String] {
+        let schedules = Experiment.comparison
+        var rows = ["", "## Regression calibration", "",
+                    "Each cell shows the first loss as a share of current progress, then misses to visible L0 / retirement.",
+                    "Peaks are 1, half the goal, or one below establishment. Each run uses consecutive failures.", "",
+                    "| Curve | Peak | Weekly | MWF | Daily |", "| --- | --- | --- | --- | --- |"]
+        for candidate in ["Previous", "Base 3", "Base 4 (selected)", "Base 5"] {
+            for start in ["First success", "Mid-cycle", "Near L7"] {
+                let values = schedules.map { schedule in
+                    let goal = Double(schedule.goal)
+                    let peak = start == "First success" ? 1 : start == "Mid-cycle" ? goal / 2 : goal - 1
+                    let previous = candidate == "Previous"
+                    let base = candidate == "Base 3" ? 3.0 : candidate == "Base 5" ? 5.0 : 4.0
+                    let horizon = previous ? ceil(goal / 6 * (0.4 + 0.6 * peak / goal))
+                        : Experiment.Position.horizon(at: peak, goal: schedule.goal, base: base)
+                    let exponent = previous ? 2 + peak / goal : 2
+                    let losses = (1...Int(ceil(horizon))).map { pow(min(1, Double($0) / horizon), exponent) }
+                    let zero = losses.firstIndex { peak * (1 - $0) < 1 }! + 1
+                    return "\(decimal(losses[0] * 100))% · \(zero) / \(zero + 1)"
+                }
+                rows.append("| " + ([candidate, start] + values).joined(separator: " | ") + " |")
+            }
+        }
+        rows += ["", "## Recovery calibration", "",
+                 "Starting at exactly zero with the mid-cycle high-water mark intact. Each entry is first gain / successful opportunities to regain the peak.", "",
+                 "| Fraction of gap per success | Weekly | MWF | Daily |", "| --- | --- | --- | --- |"]
+        for fraction in [1.0 / 3, 0.5, 2.0 / 3] {
+            let values = schedules.map { schedule in
+                let peak = Double(schedule.goal / 2)
+                var gap = peak
+                var count = 0
+                repeat {
+                    gap = max(0, gap - max(1, gap * fraction))
+                    count += 1
+                } while gap > 0
+                return "\(decimal(peak - max(0, peak - max(1, peak * fraction)))) / \(count)"
+            }
+            rows.append("| " + ([decimal(fraction)] + values).joined(separator: " | ") + " |")
+        }
+        return rows
     }
 
     static func decimal(_ value: Double) -> String {
@@ -72,32 +115,37 @@ struct SimulateScheduleProgression {
                     precondition(prior.confirmed == row.confirmed && prior.conditional == row.conditional)
                     precondition(prior.failureRun == row.failureRun && prior.recoveryRun == row.recoveryRun)
                 }
-                if schedule == .daily {
-                    var production = ProgressionPosition()
-                    var confirmed = ProgressionPosition()
-                    for row in rows {
-                        switch row.event {
-                        case .success:
-                            production.apply(.successful, target: .thirty)
-                            confirmed.apply(.successful, target: .thirty)
-                        case .failure:
-                            production.apply(.unsuccessful, target: .thirty)
-                            confirmed.apply(.unsuccessful, target: .thirty)
-                        case .unconfirmed:
-                            production.apply(.unconfirmed, target: .thirty)
-                        case .noOpportunity, .todayProvisional, .archive: break
-                        }
-                        precondition(abs(production.progress - row.conditional) < 1e-8)
-                        precondition(abs(confirmed.progress - row.confirmed) < 1e-8)
-                    }
+                let outcomes = rows.filter { $0.event == .success && $0.recoveryRun > 0 }
+                for row in outcomes {
+                    precondition(row.confirmed <= row.highWater)
                 }
             }
-            for pattern: Experiment.Pattern in [.earlyMiss, .lateMiss, .consecutive, .recovery, .repeatedFailures] {
-                let rows = Experiment.run(schedule: schedule, pattern: pattern)
-                precondition(rows.last?.phase == .established)
-                precondition(rows.last!.elapsedOpportunities > schedule.goal)
-                precondition(rows.last!.elapsedDays > perfect.last!.elapsedDays)
-            }
+            let retired = Experiment.run(schedule: schedule, pattern: .sustained)
+            let peak = schedule.goal / 2
+            let misses = retired.filter { $0.event == .failure }
+            precondition(misses.last?.phase == .retired && misses.last?.failureRun == 6)
+            precondition(misses.dropLast().last?.warning == true)
+            precondition(misses.dropLast().allSatisfy { $0.phase == .active && $0.highWater == Double(peak) })
+            let loss = zip([Double(peak)] + misses.map(\.confirmed), misses).map { $0 - $1.confirmed }
+            precondition(zip(loss.prefix(5), loss.dropFirst().prefix(4)).allSatisfy { $0 < $1 })
+            let zero = Experiment.run(schedule: schedule, pattern: .recoverAtZero)
+            let firstRecovery = zero.firstIndex { $0.recoveryRun == 1 }!
+            let resumed = zero[firstRecovery...].filter { $0.event == .success }
+            precondition(zero[..<firstRecovery].last?.confirmed == 0)
+            precondition(resumed.first!.confirmed > 1 && resumed.first!.level > 0)
+            let recovery = Array(resumed.prefix { $0.recoveryRun > 0 })
+            let gains = zip([0.0] + recovery.map(\.confirmed), recovery).map { $1.confirmed - $0 }
+            precondition(gains.first! > gains.last!)
+            precondition(zip(gains, gains.dropFirst()).allSatisfy { $0 >= $1 })
+            precondition(recovery.last?.confirmed == Double(peak))
+            precondition(resumed[recovery.count].confirmed == Double(peak + 1))
+            let restarted = Experiment.run(schedule: schedule, pattern: .restart)
+            let restart = restarted.first { $0.event == .restart }!
+            precondition(restart.cycle == 2 && restart.confirmed == 0 && restart.highWater == 0)
+            precondition(restart.cycleOpportunity == 0 && restart.failureRun == 0 && restart.recoveryRun == 0)
+            precondition(restarted.first { $0.cycle == 2 && $0.event == .success }?.confirmed == 1)
+            precondition(restarted.filter { $0.cycle == 1 }.prefix(retired.count).map(\.confirmed) == retired.map(\.confirmed))
+            precondition(restarted.last?.phase == .established && restarted.last?.cycleOpportunity == schedule.goal)
             let ongoing = Experiment.run(schedule: schedule, pattern: .allFailures, observationDays: 730)
             precondition(ongoing.last?.level == 0 && ongoing.last?.phase == .active)
             precondition(ongoing.last?.elapsedDays == 730 && ongoing.last!.elapsedOpportunities > schedule.goal)
@@ -106,6 +154,10 @@ struct SimulateScheduleProgression {
             precondition(archived.last?.opportunity == nil)
             precondition(Experiment.run(schedule: schedule, pattern: .avoidToday).last?.phase == .active)
             precondition(Experiment.run(schedule: schedule, pattern: .avoidUnconfirmed).last?.phase == .awaitingConfirmation)
+            let pending = Experiment.run(schedule: schedule, pattern: .avoidUnconfirmed)
+            precondition(pending.filter { $0.event == .unconfirmed }.allSatisfy {
+                $0.confirmed == Double(schedule.goal / 2) && $0.recoveryRun == 0
+            })
             let recovered = Experiment.run(schedule: schedule, pattern: .recovery)
             precondition(recovered.contains { $0.recoveryRun >= 1 })
         }
