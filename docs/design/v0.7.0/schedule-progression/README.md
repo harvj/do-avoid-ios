@@ -41,7 +41,9 @@ The experiment substitutes the opportunity goal for the production day target. R
 
 The solid plot and displayed level use confirmed position. The dashed plot includes older unconfirmed avoidance as conditional credit. This means an unconfirmed streak cannot advance the displayed level past L0 before the first confirmed success. The current day does not consume a settled opportunity while still provisional. After civil-day finalization, an unattended scheduled day can remain unconfirmed under the existing AVOID rules. Corrections replay the date-ordered evidence.
 
-The experiment tests a fixed budget of `G` opportunities. A settled budget can establish at L7, end below L7, or wait for confirmation if the conditional track could establish. Expiry below L7 is a distinct outcome with no trophy. An existing stored award should remain immutable. Whether below-L7 expiry requires acknowledgment and how long an unconfirmed endpoint can wait are product decisions.
+The ideal opportunity count `G` sets the minimum achievable duration and scales the progression recurrence. A cycle stays open until both progress tracks qualify for establishment at L7 or the user explicitly ends the lifecycle. A setback can extend practice indefinitely. Archive can close an unestablished cycle without an award. Established cycles retain the existing acknowledgment and continuation flow. Closed cycles stay read-only.
+
+The report counts **actual opportunities elapsed** from settled scheduled dates, including past unconfirmed opportunities. Today's unfinished opportunity has an ordinal but is excluded from that count. **Elapsed calendar days** count from enrollment through the final observed date, inclusive. The **level**, **failure and recovery runs**, and **establishment event** are reported separately. A 365-day observation limit bounds the report and leaves ongoing scenarios open. The CLI also checks that a permanently unsuccessful scenario stays open after 730 days.
 
 ## Scheduling and civil days
 
@@ -55,28 +57,36 @@ For enrollment on January 1, 2025, the first and last perfect opportunities are 
 
 ## Simulation findings
 
-[Native Dev Lab side-by-side plots](lab.png) · [Summary of all 80 runs](simulation-results.md) · [Civil-day table](day-by-day.csv)
+[Native Dev Lab side-by-side plots](lab.png) · [Summary of all 96 runs](simulation-results.md) · [Civil-day table](day-by-day.csv)
 
-- Every approved ideal checkpoint is exact. The 12-, 18-, and 30-opportunity paths reach L7 on the final successful opportunity. The twice-weekly and every-other-day paths do as well.
-- The fixed budget has a hard consequence. Every opportunity adds at most one unit beyond the previous high-water mark, so any confirmed failure in a budget of `G` makes L7 unreachable. One early failure leaves weekly, MWF, and daily at L6. One late failure leaves weekly at L5 and MWF and daily at L6.
-- Three failures at mid-cycle leave weekly at L2, MWF at L3, and daily at L5 after remaining practice. The same consecutive run consumes one quarter of a weekly budget and one tenth of a daily budget. A discrete horizon amplifies this difference.
-- In the recovery fixture, weekly falls from 6 to 4.94 on opportunity 7 and recovers to 6 by opportunity 9. MWF falls from 9 to 8.42 on opportunity 10 and regains 9 on the next scheduled success. Daily falls from 15 to 12.35 after two failures and regains 15 in two recovery successes. The first loss consumes about 8.8% of the goal for weekly, 3.2% for MWF, and 1.6% for daily. After its second loss, daily has lost about 8.8% of the goal. The intervening unscheduled calendar days do not affect the runs.
-- A single failure after a first success can return confirmed practice below the L1 threshold without quite reaching zero. Weekly alternating outcomes can reset to zero repeatedly. The expected effect of rounding and the L0 threshold needs design review.
-- A provisional last day remains open with no extra position. If it settles as a confirmed success on a perfect run, establishment is possible. If it settles as a violation, the run expires below L7. The earlier-unconfirmed fixture only reaches the goal in the conditional track. Its endpoint awaits evidence and awards nothing.
+The table shows actual scheduled opportunities / inclusive calendar days at establishment. Each finite setback scenario resumes successful practice after its scripted failures.
+
+| Pattern | Weekly | MWF | Daily |
+| --- | ---: | ---: | ---: |
+| Perfect | 12 / 83 | 18 / 41 | 30 / 30 |
+| One early failure | 14 / 97 | 20 / 45 | 32 / 32 |
+| One late failure | 15 / 104 | 20 / 45 | 32 / 32 |
+| Three mid-cycle failures | 21 / 146 | 30 / 69 | 37 / 37 |
+| Recovery fixture | 15 / 104 | 20 / 45 | 34 / 34 |
+| Repeated failure runs | 24 / 167 | 36 / 83 | 38 / 38 |
+
+- All approved ideal checkpoints are exact. In the recovery fixture, weekly drops from 6 to 4.94 and recovers to 6 in two scheduled successes. MWF drops from 9 to 8.42 and recovers in one. Daily drops from 15 to 12.35 after two failures and returns to 15 in two scheduled successes. The second recovery success gains more than the first up to the ceiling. Unscheduled days leave both runs intact.
+- Alternating, mostly unsuccessful, and all-failure fixtures remain open after a year on every tested schedule. The all-failure fixture remains at L0. The explicit archive fixture ends on the day after the fourth scheduled opportunity and earns no achievement.
+- The first setback can return practice to L0 with fractional progress remaining. Weekly alternating outcomes repeatedly reset to zero.
+- Today's provisional AVOID snapshot stays at L6. A later confirmation can establish the ideal run, while a violation extends it through regression and recovery. The indefinitely unconfirmed scenario remains open even after the conditional track reaches the goal.
 
 ## Migration proposal
 
 Version the per-cycle progression rules and schedule definition in the next storage schema. Keep item and entry IDs, civil dates, correction journals, names, notes, counts, closed boundaries, and trophies unchanged. Historical replay uses the cycle's original rule version and level mapping. Existing awards remain earned events even if a hypothetical new replay would differ.
 
-Keep in-flight daily cycles on the v0.6 model through their next closure. Applying the new fixed budget mid-cycle could immediately expire a long-running item. Create a new scheduled cycle only through an explicit start, continuation, or reactivation. New cycles store rule version, schedule, zone, anchor, goal, and opportunity budget. Preserve the v4 backup before an atomic upgrade and test both migration and recovery. A calendar containing old and new attempts must explain the old L1 starting state and the new L0 starting state. No migration step should infer a confirmation, expiry, or award.
+Keep in-flight daily cycles on the v0.6 model through their next closure. Create a new scheduled cycle only through an explicit start, continuation, or reactivation. New cycles store rule version, schedule, zone, anchor, and ideal goal. Preserve the v4 backup before an atomic upgrade and test both migration and recovery. A calendar containing old and new attempts must explain the old L1 starting state and the new L0 starting state. No migration step should infer a confirmation, closure, or award.
 
 ## Decisions before implementation
 
-1. **Budget and recovery.** Decide whether the nominal goal is also the exact expiry budget. For a less punishing cycle, test an explicit grace budget while retaining ideal goal and thresholds. Keep that evaluation separate from changing the recurrence. Any added opportunities should be visible to the user.
-2. **Short schedules.** Decide whether to adjust the rounded regression horizon or L0 threshold once the weekly sensitivity is acceptable. The experiment keeps the production exponent and recovery increment.
-3. **AVOID cutoff.** Decide how long confirmation can remain open after the budget runs out, and whether to offer an explicit close without establishment. Do not infer success from elapsed time.
-4. **Experience and storage.** Agree on the L0 visual treatment, scheduled clocks, expiry acknowledgment, and zone choice before exposing controls. Keep schedule edits prospective.
-5. **Implementation sequence.** First agree on budget and statuses. Then implement a versioned pure engine and dual replay parity tests. Next build storage migration and schedule editing. Only after that integrate Field and calendar presentation, run simulator and in-place migration verification, and review on hardware.
+1. **Short schedules.** Review whether weekly resilience and the fractional L0 boundary feel proportionate. A given failure run costs more calendar time at lower cadence.
+2. **Confirmation.** Decide how the Field should communicate pending AVOID evidence over long stretches and date an award after delayed reconciliation.
+3. **Experience.** Agree on the L0 visual treatment, scheduled clock units, and time-zone choice before exposing controls. Keep schedule edits prospective.
+4. **Implementation sequence.** Implement a versioned pure engine and dual replay parity tests after model review. Then build storage migration and schedule editing. Integrate Field and calendar presentation after that, followed by simulator and in-place migration verification.
 
 ## Reproduce
 
@@ -87,4 +97,4 @@ swiftc -module-cache-path "$work/cache" -D DOAVOID_LAB \
 "$work/simulate" docs/design/v0.7.0/schedule-progression
 ```
 
-Open **Progression Lab → Scheduled experiment** in Dev, or launch the simulator app with `--progression-lab --lab-schedule`. The CLI validates the approved thresholds, daily recurrence parity, unscheduled invariance, recovery, expiry, AVOID endpoints, and date boundaries. Repeated runs produced byte-identical CSV and summary files. The v0.6.0 baseline passed 56 Production unit tests and 57 Dev unit tests.
+Open **Progression Lab → Scheduled experiment** in Dev, or launch the simulator app with `--progression-lab --lab-schedule`. The CLI validates the approved thresholds, daily recurrence parity, unscheduled invariance, recovery, open cycles, AVOID snapshots, and date boundaries. Repeated runs produced byte-identical CSV and summary files. The revised experiment passed 56 Production unit tests and 57 Dev unit tests on the simulator. The Dev simulator build succeeded and the screenshot was captured from the running Lab.

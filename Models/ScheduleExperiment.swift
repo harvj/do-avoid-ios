@@ -62,7 +62,9 @@ enum ScheduleExperiment {
         case mostlyMissed = "Mostly unsuccessful"
         case avoidToday = "AVOID today provisional"
         case avoidUnconfirmed = "AVOID past unconfirmed"
-        case expired = "Expiration at L0"
+        case allFailures = "All failures"
+        case repeatedFailures = "Repeated failure runs"
+        case archived = "Explicit archive"
 
         var id: Self { self }
 
@@ -81,12 +83,16 @@ enum ScheduleExperiment {
             case .mostlyMissed: return index.isMultiple(of: 5) ? .success : .failure
             case .avoidToday: return index == goal ? .todayProvisional : .success
             case .avoidUnconfirmed: return index > goal / 2 ? .unconfirmed : .success
-            case .expired: return .failure
+            case .allFailures: return .failure
+            case .archived: return index == 4 ? .failure : .success
+            case .repeatedFailures:
+                return [goal / 2, goal / 2 + 1, goal - 1, goal].contains(index) ? .failure : .success
             }
         }
     }
 
     enum Event: String {
+        case archive = "Explicit archive"
         case noOpportunity = "Unscheduled"
         case success = "Confirmed success"
         case failure = "Failure"
@@ -97,7 +103,7 @@ enum ScheduleExperiment {
     enum Phase: String {
         case active = "Open"
         case established = "Established"
-        case expired = "Expired below L7"
+        case archived = "Archived"
         case awaitingConfirmation = "Awaiting confirmation"
     }
 
@@ -141,6 +147,8 @@ enum ScheduleExperiment {
     struct Row: Identifiable {
         let date: CivilDay
         let opportunity: Int?
+        let elapsedOpportunities: Int
+        let elapsedDays: Int
         let event: Event
         let confirmed: Double
         let conditional: Double
@@ -172,37 +180,46 @@ enum ScheduleExperiment {
         milestones(goal: goal).lastIndex { Double($0) <= progress + 1e-9 } ?? 0
     }
 
-    static func run(schedule: Schedule, pattern: Pattern, starting start: CivilDay = Self.start) -> [Row] {
+    static func run(
+        schedule: Schedule, pattern: Pattern, starting start: CivilDay = Self.start, observationDays: Int = 365
+    ) -> [Row] {
         let goal = schedule.goal
-        var index = 0
-        var day = start
+        var elapsedOpportunities = 0
         var actual = Position()
         var estimate = Position()
         var rows: [Row] = []
 
-        while index < goal {
-            let scheduled = schedule.includes(day, starting: start)
-            if scheduled { index += 1 }
-            let event = scheduled ? pattern.outcome(at: index, goal: goal) : .noOpportunity
+        for offset in 0..<observationDays {
+            let day = start.advanced(by: offset)
+            // A fixture action between opportunities, independent of the progression threshold.
+            let archives = pattern == .archived && elapsedOpportunities == 4
+            let scheduled = !archives && schedule.includes(day, starting: start)
+            let index = scheduled ? elapsedOpportunities + 1 : nil
+            let event: Event = archives ? .archive : index.map { pattern.outcome(at: $0, goal: goal) } ?? .noOpportunity
+            if scheduled && event != .todayProvisional { elapsedOpportunities += 1 }
             if event == .success || event == .failure {
                 actual.advance(success: event == .success, goal: goal)
             }
             if event == .success || event == .failure || event == .unconfirmed {
                 estimate.advance(success: event != .failure, goal: goal)
             }
-            let level = level(progress: actual.progress, goal: goal)
+            let level = min(estimate.progress >= Double(goal) - 1e-9 ? 7 : 6,
+                            level(progress: actual.progress, goal: goal))
             let phase: Phase
-            if level == 7 {
+            if archives {
+                phase = .archived
+            } else if level == 7 {
                 phase = .established
-            } else if index == goal && event != .todayProvisional {
-                phase = estimate.progress >= Double(goal) ? .awaitingConfirmation : .expired
+            } else if estimate.progress >= Double(goal) {
+                phase = .awaitingConfirmation
             } else {
                 phase = .active
             }
-            rows.append(Row(date: day, opportunity: scheduled ? index : nil, event: event,
-                            confirmed: actual.progress, conditional: estimate.progress, level: level,
-                            failureRun: actual.failures, recoveryRun: actual.recoveryRun, phase: phase))
-            day = day.advanced(by: 1)
+            rows.append(Row(date: day, opportunity: index, elapsedOpportunities: elapsedOpportunities,
+                            elapsedDays: offset + 1, event: event, confirmed: actual.progress,
+                            conditional: estimate.progress, level: level, failureRun: actual.failures,
+                            recoveryRun: actual.recoveryRun, phase: phase))
+            if phase == .established || phase == .archived || event == .todayProvisional { break }
         }
         return rows
     }

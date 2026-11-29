@@ -234,10 +234,8 @@ private struct ScheduleExperimentLab: View {
             if let last = rows.last {
                 Text("\(schedule.rawValue) · L\(last.level) · \(last.phase.rawValue)")
                     .font(.headline)
-                if last.phase == .expired {
-                    Text("This fixed budget ended below L7. Even one failure can prevent establishment.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text("Ideal \(schedule.goal) · \(last.elapsedOpportunities) elapsed opportunities · \(last.elapsedDays) calendar days")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
@@ -277,6 +275,7 @@ private struct ScheduleExperimentLab: View {
     private func plot(_ schedule: ScheduleExperiment.Schedule) -> some View {
         let rows = ScheduleExperiment.run(schedule: schedule, pattern: pattern)
         let points = rows.filter { $0.opportunity != nil }
+        let end = points.last?.opportunity ?? 1
         let showsConditional = points.contains { $0.confirmed != $0.conditional }
         return VStack(alignment: .leading, spacing: 4) {
             Text(schedule.rawValue).font(.caption.weight(.semibold))
@@ -303,7 +302,7 @@ private struct ScheduleExperimentLab: View {
                         .foregroundStyle(Color.accentColor)
                 }
             }
-            .chartXScale(domain: 0...schedule.goal)
+            .chartXScale(domain: 0...end)
             .chartYScale(domain: 0...Double(schedule.goal))
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
@@ -311,7 +310,7 @@ private struct ScheduleExperimentLab: View {
             .padding(4)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityLabel("\(schedule.rawValue) progress in opportunity units")
-            Text("0–\(schedule.goal) opp.").font(.caption2).foregroundStyle(.secondary)
+            Text("0–\(end) opp.").font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
     }

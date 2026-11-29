@@ -14,11 +14,11 @@ struct SimulateScheduleProgression {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withFullDate]
-        var csv = ["schedule,pattern,date,opportunity,outcome,confirmed,conditional,level,failure_run,recovery_run,phase"]
+        var csv = ["schedule,pattern,date,opportunity,elapsed_opportunities,elapsed_calendar_days,outcome,confirmed,conditional,level,failure_run,recovery_run,phase"]
         var summary = [
             "# Schedule simulation results", "",
-            "The experiment starts on January 1, 2025. Each cell shows final level and confirmed position.",
-            "Expired and established are final outcomes. Awaiting confirmation means the budget has been reached and qualifying evidence is unresolved. Open means the last civil day is still in progress.", "",
+            "The experiment starts on January 1, 2025. Each cell shows final level, confirmed position, elapsed scheduled opportunities, and inclusive calendar days.",
+            "Observations end after 365 civil days, at an explicit archive or establishment, or at the snapshot of an unfinished current day. Open and Awaiting confirmation are ongoing states.", "",
             "| Pattern | " + Experiment.Schedule.allCases.map { "\($0.rawValue) (\($0.goal))" }.joined(separator: " | ") + " |",
             "| " + Array(repeating: "---", count: Experiment.Schedule.allCases.count + 1).joined(separator: " | ") + " |"
         ]
@@ -30,19 +30,20 @@ struct SimulateScheduleProgression {
                 let last = rows.last!
                 for row in rows {
                     csv.append([schedule.rawValue, pattern.rawValue, formatter.string(from: row.date.utcDate),
-                                row.opportunity.map(String.init) ?? "", row.event.rawValue, decimal(row.confirmed),
+                                row.opportunity.map(String.init) ?? "", String(row.elapsedOpportunities), String(row.elapsedDays),
+                                row.event.rawValue, decimal(row.confirmed),
                                 decimal(row.conditional), String(row.level), String(row.failureRun),
                                 String(row.recoveryRun), row.phase.rawValue].joined(separator: ","))
                 }
                 let conditional = last.confirmed == last.conditional ? "" : " (conditional \(decimal(last.conditional)))"
-                results.append("L\(last.level), \(decimal(last.confirmed))\(conditional), \(last.phase.rawValue)")
+                results.append("L\(last.level), \(decimal(last.confirmed))\(conditional), \(last.elapsedOpportunities) opp. / \(last.elapsedDays) days, \(last.phase.rawValue)")
             }
             summary.append("| " + results.joined(separator: " | ") + " |")
         }
         summary += ["", "The day-by-day CSV includes unscheduled rows, civil dates, failure and recovery runs, and the conditional estimate."]
         try (csv.joined(separator: "\n") + "\n").write(to: directory.appendingPathComponent("day-by-day.csv"), atomically: true, encoding: .utf8)
         try (summary.joined(separator: "\n") + "\n").write(to: directory.appendingPathComponent("simulation-results.md"), atomically: true, encoding: .utf8)
-        print("Verified schedules, milestones, recovery, date boundaries, expiry, and production daily recurrence parity.")
+        print("Verified schedules, milestones, recovery, date boundaries, open cycles, and production daily recurrence parity.")
     }
 
     static func decimal(_ value: Double) -> String {
@@ -84,15 +85,25 @@ struct SimulateScheduleProgression {
                             confirmed.apply(.unsuccessful, target: .thirty)
                         case .unconfirmed:
                             production.apply(.unconfirmed, target: .thirty)
-                        case .noOpportunity, .todayProvisional: break
+                        case .noOpportunity, .todayProvisional, .archive: break
                         }
                         precondition(abs(production.progress - row.conditional) < 1e-8)
                         precondition(abs(confirmed.progress - row.confirmed) < 1e-8)
                     }
                 }
             }
-            precondition(Experiment.run(schedule: schedule, pattern: .lateMiss).last?.phase == .expired)
-            precondition(Experiment.run(schedule: schedule, pattern: .expired).last?.level == 0)
+            for pattern: Experiment.Pattern in [.earlyMiss, .lateMiss, .consecutive, .recovery, .repeatedFailures] {
+                let rows = Experiment.run(schedule: schedule, pattern: pattern)
+                precondition(rows.last?.phase == .established)
+                precondition(rows.last!.elapsedOpportunities > schedule.goal)
+                precondition(rows.last!.elapsedDays > perfect.last!.elapsedDays)
+            }
+            let ongoing = Experiment.run(schedule: schedule, pattern: .allFailures, observationDays: 730)
+            precondition(ongoing.last?.level == 0 && ongoing.last?.phase == .active)
+            precondition(ongoing.last?.elapsedDays == 730 && ongoing.last!.elapsedOpportunities > schedule.goal)
+            let archived = Experiment.run(schedule: schedule, pattern: .archived)
+            precondition(archived.last?.phase == .archived && archived.last?.elapsedOpportunities == 4)
+            precondition(archived.last?.opportunity == nil)
             precondition(Experiment.run(schedule: schedule, pattern: .avoidToday).last?.phase == .active)
             precondition(Experiment.run(schedule: schedule, pattern: .avoidUnconfirmed).last?.phase == .awaitingConfirmation)
             let recovered = Experiment.run(schedule: schedule, pattern: .recovery)
