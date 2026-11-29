@@ -16,7 +16,7 @@ final class HistoryCalendarTests: XCTestCase {
             XCTAssertEqual(calendar.day(at: 5).dayOfMonth, 29)
             XCTAssertNotEqual(calendar.day(at: 5).monthKey, calendar.day(at: 6).monthKey)
             XCTAssertEqual(calendar.day(at: 1_100), today)
-            XCTAssertEqual(HistoryRow(item: later, today: today)[origin], .outside)
+            XCTAssertEqual(HistoryRow(item: later, today: today)[origin].mark, .beforeCreation)
         }
     }
 
@@ -71,6 +71,62 @@ final class HistoryCalendarTests: XCTestCase {
         let draft = try XCTUnwrap(HistoryDraft(item: item, day: returnDate, today: today, outcome: .unsuccessful))
         XCTAssertEqual(HistoryRow(item: item, today: today, drafts: [draft])[returnDate].mark, .failure)
         XCTAssertEqual(item.trophyCount, 1)
+    }
+
+    func testHistoricalPaletteAcrossBothCycles() throws {
+        let palettes: [(DoAvoidKind, [UInt32])] = [
+            (.doItem, [0xD5D6D3, 0xB5C9AD, 0x90BB91, 0x66A879, 0x408C63, 0x24764D, 0xD4AF37]),
+            (.avoidItem, [0xA64E4E, 0xC47861, 0xD3A078, 0xB6B38B, 0x8CAE8A, 0x669E80, 0xD4AF37])
+        ]
+        let returned = origin.advanced(by: 34)
+        let today = returned.advanced(by: 20)
+        for (kind, palette) in palettes {
+            var item = make(kind, on: origin)
+            for offset in 0..<30 {
+                item.recordOutcome(.successful, on: origin.advanced(by: offset), attempt: nil)
+            }
+            item.awardIfEligible(on: origin.advanced(by: 30))
+            item.archive(on: origin.advanced(by: 31))
+            item.reactivate(on: returned, target: .thirty)
+            for offset in 0..<19 {
+                item.recordOutcome((12...13).contains(offset) ? .unsuccessful : .successful,
+                                   on: returned.advanced(by: offset), attempt: nil)
+            }
+            let row = HistoryRow(item: item, today: today)
+            var table = ["day,outcome,cycle,level,expected RGB,chart RGB,status"]
+            func add(_ day: CivilDay, outcome: String, cycle: Int?, level: Int?, status: String) {
+                let cell = row[day]
+                XCTAssertEqual(cell.level, level)
+                let expected = level.map { String(format: "#%06X", palette[$0 - 1]) } ?? "neutral"
+                let actual = cell.level.map { String(format: "#%06X", ProgressionSkin.rgb(for: kind, level: $0)) } ?? "neutral"
+                XCTAssertEqual(actual, expected)
+                table.append([ISO8601DateFormatter().string(from: day.utcDate).prefix(10).description, outcome, cycle.map(String.init) ?? "", level.map(String.init) ?? "",
+                              expected, actual, status].joined(separator: ","))
+            }
+            add(origin.advanced(by: -1), outcome: "none", cycle: nil, level: nil, status: "before creation")
+            for offset in 0...33 {
+                let day = origin.advanced(by: offset)
+                let level = offset < 29 ? (offset + 1) / 5 + 1 : offset <= 31 ? 7 : nil
+                add(day, outcome: offset < 30 ? "successful" : "none",
+                    cycle: level == nil ? nil : 1, level: level,
+                    status: offset < 30 ? "active" : offset <= 31 ? "awaiting acknowledgment" : "archived")
+            }
+            for offset in 0...20 {
+                let day = returned.advanced(by: offset)
+                let level = item.projection(on: today, through: day).level
+                add(day, outcome: item.entries[day] == nil ? "unrecorded" : item.outcome(on: day, asOf: today) == .successful
+                    ? "successful" : "unsuccessful", cycle: 2, level: level, status: "active")
+            }
+            XCTAssertEqual(row[origin.advanced(by: 30)].mark, .awaitingAcknowledgment)
+            XCTAssertLessThan(try XCTUnwrap(row[returned.advanced(by: 13)].level),
+                              try XCTUnwrap(row[returned.advanced(by: 11)].level))
+            XCTAssertGreaterThan(try XCTUnwrap(row[returned.advanced(by: 18)].level),
+                                 try XCTUnwrap(row[returned.advanced(by: 13)].level))
+            let unrecorded = returned.advanced(by: 19)
+            XCTAssertEqual(row[unrecorded].showsFailure(on: unrecorded, today: today), kind == .doItem)
+            XCTAssertFalse(row[today].showsFailure(on: today, today: today))
+            print("COLOR AUDIT \(kind) BEGIN\n" + table.joined(separator: "\n") + "\nCOLOR AUDIT END")
+        }
     }
 
     func testLegacyArchiveWithoutEndDateShowsUncertainty() {

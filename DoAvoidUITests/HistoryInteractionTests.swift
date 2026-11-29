@@ -112,6 +112,32 @@ final class HistoryInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testFullCycleColorsAndHistoryKey() throws {
+        let app = try launch(appearance: "Flat", palette: true)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let picker = app.segmentedControls["history.type"]
+        let calendar = app.scrollViews["history.calendar"]
+        app.buttons["History key"].tap()
+        XCTAssertTrue(app.staticTexts["History key"].waitForExistence(timeout: 5))
+        attach("History key", app)
+        app.buttons["history.key.done"].tap()
+        XCTAssertFalse(app.staticTexts["History key"].exists)
+        for page in 0..<7 {
+            if page > 0 {
+                let start = calendar.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.55))
+                let end = calendar.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.55))
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            picker.buttons["DOs"].tap()
+            XCTAssertTrue(app.staticTexts["Do review"].isHittable)
+            attach("Palette DO \(page)", app)
+            picker.buttons["AVOIDs"].tap()
+            XCTAssertTrue(app.staticTexts["Avoid review"].isHittable)
+            attach("Palette AVOID \(page)", app)
+        }
+    }
+
+    @MainActor
     private func editable(_ title: String, daysAgo: Int, app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(identifier: "history.editable").matching(label(title, daysAgo: daysAgo)).firstMatch
     }
@@ -137,7 +163,7 @@ final class HistoryInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(appearance: String, many: Bool = false) throws -> XCUIApplication {
+    private func launch(appearance: String, many: Bool = false, palette: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let calendar = Calendar.current
@@ -175,6 +201,22 @@ final class HistoryInteractionTests: XCTestCase {
                  entries: (3...22).map { entry($0, marked: $0 == 6 || $0 == 7, confirmed: $0 == 6 || $0 == 7 ? nil : true) }),
             item("Old habit", "avoidItem", age: many ? 1_600 : 22, entries: [], closed: 17),
         ]
+        if palette {
+            items = ["doItem", "avoidItem"].map { kind in
+                let avoid = kind == "avoidItem"
+                let entries = (0..<19).map { offset in
+                    let success = !(12...13).contains(offset)
+                    return entry(20 - offset, marked: avoid ? !success : success, confirmed: avoid && success ? true : nil)
+                }
+                let attempt: [String: Any] = [
+                    "lifecycle": ["start": stamp(54), "closedOn": stamp(23), "target": 30,
+                                  "trophy": ["earnedOn": stamp(25), "acknowledgedOn": stamp(23)]],
+                    "entries": (25...54).map { entry($0, marked: !avoid, confirmed: avoid ? true : nil) }
+                ]
+                return item(avoid ? "Avoid review" : "Do review", kind, age: 54, entries: entries,
+                            currentAge: 20, past: [attempt])
+            }
+        }
         if many {
             items += (1...22).map { item("Practice \($0)", "doItem", age: 1_200 - $0, entries: []) }
         }

@@ -14,7 +14,7 @@ struct HistoryCalendar {
 }
 
 enum HistoryMark: Equatable {
-    case success, failure, provisional, missing, outside, uncertain
+    case success, failure, provisional, missing, beforeCreation, outside, uncertain, awaitingAcknowledgment
 
     var label: String {
         switch self {
@@ -22,7 +22,9 @@ enum HistoryMark: Equatable {
         case .failure: return "Unsuccessful"
         case .provisional: return "Provisional avoidance"
         case .missing: return "Unrecorded"
-        case .outside: return "Outside practice"
+        case .beforeCreation: return "Before creation"
+        case .outside: return "Inactive"
+        case .awaitingAcknowledgment: return "Completed cycle awaiting acknowledgment"
         case .uncertain: return "Practice dates unknown"
         }
     }
@@ -33,7 +35,10 @@ enum HistoryMark: Equatable {
         case .failure: return "xmark"
         case .provisional: return "circle.dotted"
         case .uncertain: return "questionmark"
-        case .missing, .outside: return nil
+        case .beforeCreation: return nil
+        case .outside: return "minus"
+        case .awaitingAcknowledgment: return "hourglass"
+        case .missing: return nil
         }
     }
 
@@ -53,6 +58,10 @@ struct HistoryCell: Equatable {
     let mark: HistoryMark
     var provisionalLevel = false
     var editable = false
+
+    func showsFailure(on day: CivilDay, today: CivilDay) -> Bool {
+        mark == .failure || (mark == .missing && level != nil && level != 7 && day < today)
+    }
 
     static let outside = Self(level: nil, mark: .outside)
 }
@@ -120,10 +129,12 @@ extension DoAvoidItem {
 /// Replay each practice period once. Entries from periods sharing an old boundary
 /// date belong to the newer period on the calendar.
 struct HistoryRow {
+    private let createdDay: CivilDay
     private let cells: [CivilDay: HistoryCell]
     private let unknownPeriods: [ClosedRange<CivilDay>]
 
     init(item original: DoAvoidItem, today: CivilDay, drafts: [HistoryDraft] = []) {
+        createdDay = original.createdDay
         var item = original
         var staged: Set<CivilDay> = []
         for draft in drafts where draft.apply(to: &item, today: today) { staged.insert(draft.date.day) }
@@ -152,7 +163,10 @@ struct HistoryRow {
                 replay.advance(day: day, entry: entry)
                 let completed = period.lifecycle.trophy.map { day >= $0.earnedOn } ?? false
                 let projection = replay.projection(completed: completed)
-                cells[day] = HistoryCell(level: projection.level, mark: .recorded(kind: item.kind, entry: entry),
+                let afterAward = period.lifecycle.trophy.map { day > $0.earnedOn } ?? false
+                let mark: HistoryMark = afterAward && entry == nil
+                    ? .awaitingAcknowledgment : .recorded(kind: item.kind, entry: entry)
+                cells[day] = HistoryCell(level: projection.level, mark: mark,
                                          provisionalLevel: !completed && replay.position.progress != replay.confirmed.progress,
                                          editable: staged.contains(day) || period.canReconcile(day, kind: item.kind, today: today))
             }
@@ -162,6 +176,7 @@ struct HistoryRow {
     }
 
     subscript(day: CivilDay) -> HistoryCell {
+        if day < createdDay { return HistoryCell(level: nil, mark: .beforeCreation) }
         if let cell = cells[day] { return cell }
         if unknownPeriods.contains(where: { $0.contains(day) }) { return HistoryCell(level: nil, mark: .uncertain) }
         return .outside

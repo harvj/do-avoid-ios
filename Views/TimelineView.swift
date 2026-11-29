@@ -11,6 +11,7 @@ struct TimelineView: View {
     @State private var offset = CGPoint.zero
     @State private var editing: HistoryDate?
     @State private var saveConflict = false
+    @State private var showsLegend = false
     @ScaledMetric(relativeTo: .caption) private var scaledCellWidth = 48.0
     @ScaledMetric(relativeTo: .caption) private var scaledNameWidth = 106.0
 
@@ -54,6 +55,31 @@ struct TimelineView: View {
         }
     }
 
+    private var legend: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("History key").font(.headline)
+                Spacer()
+                Button("Done") { showsLegend = false }
+                    .accessibilityIdentifier("history.key.done")
+            }
+            Label("Successful", systemImage: "checkmark")
+            HStack { HistoryFailureSymbol(); Text("Unsuccessful") }
+            HStack {
+                Circle().fill(.secondary).frame(width: 3, height: 3).frame(width: 12)
+                Text("Corner dot: unrecorded DO counted as missed")
+            }
+            Label("Provisional AVOID", systemImage: "circle.dotted")
+            Label("Inactive", systemImage: "minus")
+            Label("History unknown", systemImage: "questionmark")
+            Label("Completed, awaiting acknowledgment", systemImage: "hourglass")
+            Text("Blank neutral tiles precede creation. Blank colored tiles have no recorded outcome. Today is labeled above its column.")
+                .foregroundStyle(.secondary)
+        }
+        .font(.footnote)
+        .padding()
+    }
+
     private var toolbar: some View {
         HStack {
             Picker("Behavior type", selection: $kind) {
@@ -64,9 +90,14 @@ struct TimelineView: View {
             .frame(maxWidth: 225)
             .accessibilityIdentifier("history.type")
             Spacer()
-            if drafts.isEmpty {
-                Text("History").font(.subheadline).foregroundStyle(.secondary)
-            } else {
+            Button {
+                showsLegend.toggle()
+            } label: {
+                Image(systemName: "info.circle").frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("History key")
+            .popover(isPresented: $showsLegend) { legend }
+            if !drafts.isEmpty {
                 Text("\(drafts.count) pending")
                     .font(.caption)
                     .accessibilityIdentifier("history.pending")
@@ -116,7 +147,7 @@ struct TimelineView: View {
                             let inViewport = aligned && x + nameWidth - offset.x < viewport.width
                                 && y + headerHeight - offset.y < viewport.height
                             TimelineCell(item: item, day: date, cell: rows[item.id]?[date] ?? .outside,
-                                         appearance: appearance, gap: tileGap, pending: drafts[key] != nil,
+                                         appearance: appearance, today: calendar.today, gap: tileGap, pending: drafts[key] != nil,
                                          canInteract: inViewport) {
                                 editing = key
                             }
@@ -299,6 +330,7 @@ private struct TimelineCell: View {
     let day: CivilDay
     let cell: HistoryCell
     let appearance: FieldAppearance
+    let today: CivilDay
     let gap: CGFloat
     let pending: Bool
     let canInteract: Bool
@@ -310,8 +342,9 @@ private struct TimelineCell: View {
     private var accessibilityText: String {
         [cell.mark.label, cell.level.map { "Level \($0)" },
          cell.provisionalLevel ? "Provisional progression" : nil,
+         cell.mark == .missing && cell.showsFailure(on: day, today: today) ? "Counted as missed" : nil,
          pending ? "Pending change" : nil,
-         cell.level == nil && cell.mark != .outside ? "Historical level unknown" : nil].compactMap { $0 }.joined(separator: ", ")
+         cell.level == nil && cell.mark != .outside && cell.mark != .beforeCreation ? "Historical level unknown" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
     var body: some View {
@@ -324,7 +357,7 @@ private struct TimelineCell: View {
                             if appearance == .glass { GlassPressFeedback { pressed = $0 } }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HistoryTileButtonStyle())
                 .accessibilityHint("Reconcile this day")
             } else {
                 printedCell.accessibilityElement(children: .ignore)
@@ -340,12 +373,20 @@ private struct TimelineCell: View {
             if let level = cell.level {
                 ProgressionSkin.fill(for: item.kind, level: level)
             } else {
-                Color(uiColor: .secondarySystemBackground)
+                Color.primary.opacity(cell.mark == .beforeCreation ? 0.035 : 0.085)
             }
-            if let symbol = cell.mark.symbol {
+            if cell.showsFailure(on: day, today: today) {
+                HistoryFailureSymbol()
+            } else if let symbol = cell.mark.symbol {
                 Image(systemName: symbol)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(cell.level.map { ProgressionSkin.ink(for: item.kind, level: $0) } ?? .secondary)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if cell.mark == .missing && cell.showsFailure(on: day, today: today) {
+                Circle().fill(.secondary).frame(width: 3, height: 3).padding(4)
+                    .accessibilityHidden(true)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -370,5 +411,24 @@ private struct TimelineCell: View {
             }
         }
         .padding(gap / 2)
+    }
+}
+
+private struct HistoryTileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+private struct HistoryFailureSymbol: View {
+    @ScaledMetric(relativeTo: .footnote) private var diameter = 12.0
+
+    var body: some View {
+        Circle().fill(.white)
+            .frame(width: diameter, height: diameter)
+            .overlay {
+                Image(systemName: "xmark")
+                    .font(.system(size: diameter * 0.57, weight: .semibold))
+                    .foregroundStyle(Color(.sRGB, red: 200 / 255, green: 63 / 255, blue: 67 / 255))
+            }
+            .accessibilityHidden(true)
     }
 }

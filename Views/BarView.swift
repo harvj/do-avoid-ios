@@ -442,8 +442,11 @@ struct GlassOptics: View, Animatable {
     private func drawReflections(in context: GraphicsContext, size: CGSize) {
         let map = context.resolve(Image("GlassReflection-diffuse"))
         var light = context
+        // Calendar tiles keep the printed face at the same luminance during the press.
+        // Compression remains visible in the four edge faces.
+        let surfaceCompression = fourSided ? 0 : compression
         light.opacity = (0.35 + material.intensity * 0.38) * reflectionScale
-            * (1 - 0.28 * Double(compression))
+            * (1 - 0.28 * Double(surfaceCompression))
 
         // Sample one oversized image per pane. Identity controls the crop even when
         // a pane moves within the Field. Tall panes reveal more of the same map.
@@ -451,8 +454,8 @@ struct GlassOptics: View, Animatable {
         let horizontalOffset = (material.centerX - 0.62) * size.width * 0.70
         let verticalAnchor = (material.centerY - 0.5) * 0.85
         let top = (size.height - height) * (0.5 + verticalAnchor)
-        light.draw(map, in: CGRect(x: horizontalOffset - size.width * 0.18 - 4 * compression,
-                                   y: top + 4 * compression,
+        light.draw(map, in: CGRect(x: horizontalOffset - size.width * 0.18 - 4 * surfaceCompression,
+                                   y: top + 4 * surfaceCompression,
                                    width: size.width * 1.35, height: height))
     }
 }
