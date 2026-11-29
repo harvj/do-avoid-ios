@@ -23,6 +23,8 @@ struct ContentView: View {
     @State private var appMode: AppMode = .field
     @State private var fieldFilter: FieldFilter = .all
     @State private var fieldTipIndex = 0
+    @State private var historyKind: DoAvoidKind = .doItem
+    @State private var historyDrafts: [HistoryDate: HistoryDraft] = [:]
     @State private var showsFieldSettings = false
     @State private var showsArchive = false
     @State private var details: DoAvoidItem?
@@ -154,7 +156,7 @@ struct ContentView: View {
 
     @ViewBuilder private var mainContent: some View {
         if isLandscape {
-            TimelineView(items: store.items, day: store.today)
+            TimelineView(store: store, appearance: indicators.appearance, kind: $historyKind, drafts: $historyDrafts)
         } else {
             switch appMode {
             case .field:

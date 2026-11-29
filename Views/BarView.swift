@@ -220,7 +220,7 @@ struct GlassPaneMotion {
 }
 
 /// Observes a touch while the button, scrolling, and quick-filter gestures arbitrate.
-private struct GlassPressFeedback: UIViewRepresentable {
+struct GlassPressFeedback: UIViewRepresentable {
     let onPress: (Bool) -> Void
 
     func makeUIView(context: Context) -> GlassPressAnchor { GlassPressAnchor() }
@@ -234,7 +234,7 @@ private struct GlassPressFeedback: UIViewRepresentable {
     }
 }
 
-private final class GlassPressAnchor: UIView, UIGestureRecognizerDelegate {
+final class GlassPressAnchor: UIView, UIGestureRecognizerDelegate {
     var onPress: (Bool) -> Void = { _ in }
     private lazy var observer: GlassTouchObserver = {
         let gesture = GlassTouchObserver()
@@ -331,12 +331,20 @@ struct GlassPaneMaterial: Equatable {
     let centerY: CGFloat
     let intensity: Double
 
-    init(id: UUID) {
+    init(id: UUID, day: CivilDay? = nil) {
         // Use explicit bytes and wrapping arithmetic so identity is stable across launches.
         var bytes = id.uuid
         var seed: UInt64 = 14_695_981_039_346_656_037
         withUnsafeBytes(of: &bytes) { buffer in
             for byte in buffer { seed = (seed ^ UInt64(byte)) &* 1_099_511_628_211 }
+        }
+        if let day {
+            // A civil-day offset is stable across locales and time-zone changes.
+            let offset = CivilDay(containing: Date(timeIntervalSinceReferenceDate: 0), in: CivilDay.utc).distance(to: day)
+            var encoded = UInt64(bitPattern: Int64(offset)).littleEndian
+            withUnsafeBytes(of: &encoded) { buffer in
+                for byte in buffer { seed = (seed ^ UInt64(byte)) &* 1_099_511_628_211 }
+            }
         }
         func next() -> Double {
             seed = seed &+ 0x9E3779B97F4A7C15
@@ -352,7 +360,7 @@ struct GlassPaneMaterial: Equatable {
     }
 }
 
-private struct GlassOptics: View, Animatable {
+struct GlassOptics: View, Animatable {
     @Environment(\.displayScale) private var displayScale
     let material: GlassPaneMaterial
     let reflectionScale: Double

@@ -274,8 +274,7 @@ final class FieldInteractionTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(dos.isSelected)
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Earlier").firstMatch.waitForExistence(timeout: 4)
-                      || app.buttons["Earlier"].exists)
+        XCTAssertTrue(app.segmentedControls["history.type"].waitForExistence(timeout: 5))
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(dos.waitForExistence(timeout: 5))
         XCTAssertTrue(dos.isSelected)

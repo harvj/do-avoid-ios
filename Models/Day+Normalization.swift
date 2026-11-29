@@ -53,6 +53,16 @@ struct CivilDay: Codable, Hashable, Comparable {
         DateComponents(year: stamp / 10_000, month: stamp / 100 % 100, day: stamp % 100)
     }
 
+    func formattedMonth() -> String {
+        var style = Date.FormatStyle().month(.abbreviated).year()
+        style.calendar = Self.utcCalendar
+        style.timeZone = Self.utc
+        return utcDate.formatted(style)
+    }
+
+    var dayOfMonth: Int { stamp % 100 }
+    var monthKey: Int { stamp / 100 }
+
     var utcDate: Date {
         Self.utcCalendar.date(from: components)!
     }

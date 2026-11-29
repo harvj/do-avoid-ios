@@ -1,0 +1,141 @@
+import XCTest
+@testable import DoAvoid
+
+final class HistoryCalendarTests: XCTestCase {
+    let origin = CivilDay(containing: ISO8601DateFormatter().date(from: "2024-02-24T12:00:00Z")!, in: CivilDay.utc)
+
+    func testCalendarStartsAtEarliestItemOfEitherTypeIncludingArchive() {
+        let today = origin.advanced(by: 1_100)
+        for kind in [DoAvoidKind.doItem, .avoidItem] {
+            var early = make(kind, on: origin)
+            early.archive(on: origin.advanced(by: 12))
+            let later = make(kind == .doItem ? .avoidItem : .doItem, on: origin.advanced(by: 250))
+            let calendar = HistoryCalendar(items: [later, early], today: today)
+            XCTAssertEqual(calendar.start, origin)
+            XCTAssertEqual(calendar.count, 1_101)
+            XCTAssertEqual(calendar.day(at: 5).dayOfMonth, 29)
+            XCTAssertNotEqual(calendar.day(at: 5).monthKey, calendar.day(at: 6).monthKey)
+            XCTAssertEqual(calendar.day(at: 1_100), today)
+            XCTAssertEqual(HistoryRow(item: later, today: today)[origin], .outside)
+        }
+    }
+
+    func testReplaysAndReconcilesUsingSameEngine() throws {
+        var item = make(.doItem, on: origin)
+        for offset in 0..<18 where offset != 4 && offset != 13 {
+            item.recordOutcome(.successful, on: origin.advanced(by: offset), attempt: nil)
+        }
+        item.recordOutcome(.unsuccessful, on: origin.advanced(by: 19), attempt: nil)
+        let today = origin.advanced(by: 24)
+        let day = origin.advanced(by: 4)
+        let row = HistoryRow(item: item, today: today)
+        XCTAssertEqual(row[day].mark, .missing)
+        XCTAssertEqual(row[origin.advanced(by: 19)].mark, .failure)
+        for offset in 0...24 {
+            let date = origin.advanced(by: offset)
+            XCTAssertEqual(row[date].level, item.projection(on: today, through: date).level)
+        }
+        XCTAssertNil(HistoryDraft(item: item, day: origin, today: today, outcome: .unsuccessful))
+        XCTAssertNil(HistoryDraft(item: item, day: today, today: today, outcome: .successful))
+        let draft = try XCTUnwrap(HistoryDraft(item: item, day: day, today: today, outcome: .successful))
+        let preview = HistoryRow(item: item, today: today, drafts: [draft])
+        XCTAssertEqual(preview[day].mark, .success)
+        XCTAssertEqual(preview[day].level, 2)
+        XCTAssertGreaterThan((4...18).filter {
+            let date = origin.advanced(by: $0)
+            return preview[date].level != row[date].level
+        }.count, 2)
+        XCTAssertNil(item.entries[day])
+    }
+
+    func testArchiveReactivationAndProvisionalAvoid() throws {
+        var item = make(.avoidItem, on: origin)
+        let closed = origin.advanced(by: 35)
+        for offset in 0..<30 {
+            item.recordOutcome(.successful, on: origin.advanced(by: offset), attempt: nil)
+        }
+        item.awardIfEligible(on: closed)
+        item.archive(on: closed)
+        let returnDate = origin.advanced(by: 100)
+        item.reactivate(on: returnDate, target: .thirty)
+        let today = returnDate.advanced(by: 8)
+        let row = HistoryRow(item: item, today: today)
+        XCTAssertEqual(row[origin.advanced(by: 29)].level, 7)
+        XCTAssertEqual(row[closed].level, 7)
+        XCTAssertEqual(row[closed.advanced(by: 1)], .outside)
+        XCTAssertEqual(row[returnDate].level, 1)
+        XCTAssertEqual(row[today].mark, .provisional)
+        XCTAssertTrue(row[today].provisionalLevel)
+        XCTAssertFalse(row[today].editable)
+        XCTAssertFalse(row[closed].editable)
+        let draft = try XCTUnwrap(HistoryDraft(item: item, day: returnDate, today: today, outcome: .unsuccessful))
+        XCTAssertEqual(HistoryRow(item: item, today: today, drafts: [draft])[returnDate].mark, .failure)
+        XCTAssertEqual(item.trophyCount, 1)
+    }
+
+    func testLegacyArchiveWithoutEndDateShowsUncertainty() {
+        let day = origin.advanced(by: 3)
+        var item = make(.doItem, on: origin)
+        item.recordOutcome(.successful, on: day, attempt: nil)
+        item.isRetired = true
+        let today = origin.advanced(by: 100)
+        let row = HistoryRow(item: item, today: today)
+        XCTAssertEqual(row[day], HistoryCell(level: nil, mark: .success))
+        XCTAssertEqual(row[day.advanced(by: 1)], HistoryCell(level: nil, mark: .uncertain))
+        XCTAssertNil(HistoryDraft(item: item, day: day.advanced(by: 1), today: today, outcome: .successful))
+    }
+
+    func testDailyLabelsIgnoreDSTAndMarkYearBoundary() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let formatter = ISO8601DateFormatter()
+        let before = CivilDay(containing: try XCTUnwrap(formatter.date(from: "2024-03-10T04:59:00Z")), in: zone)
+        let after = CivilDay(containing: try XCTUnwrap(formatter.date(from: "2024-03-11T04:01:00Z")), in: zone)
+        XCTAssertEqual(before.distance(to: after), 2)
+        let last = CivilDay(containing: try XCTUnwrap(formatter.date(from: "2024-12-31T23:00:00Z")), in: zone)
+        XCTAssertEqual(last.advanced(by: 1).dayOfMonth, 1)
+        XCTAssertEqual(last.monthKey, 202412)
+        XCTAssertEqual(last.advanced(by: 1).monthKey, 202501)
+    }
+
+    @MainActor
+    func testBatchSaveIsAtomicAndRechecksConflicts() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let a = make(.doItem, on: origin)
+        let b = make(.avoidItem, on: origin)
+        _ = try persistence.save([a, b], replacing: nil)
+        let today = origin.advanced(by: 10)
+        let store = DoAvoidStore(persistence: persistence, now: { today.utcDate }, timeZone: { CivilDay.utc })
+        let day = today.advanced(by: -1)
+        let one = try XCTUnwrap(HistoryDraft(item: a, day: day, today: today, outcome: .successful))
+        let two = try XCTUnwrap(HistoryDraft(item: b, day: day, today: today, outcome: .unsuccessful))
+        XCTAssertTrue(store.record(.successful, for: b.id, on: day))
+        XCTAssertFalse(store.saveHistoryDrafts([one.date: one, two.date: two]))
+        XCTAssertNil(store.items.first?.entries[day])
+        XCTAssertTrue(store.saveHistoryDrafts([one.date: one]))
+        XCTAssertEqual(try persistence.load().items.first?.entries[day]?.isMarked, true)
+        XCTAssertFalse(store.saveHistoryDrafts([one.date: one]))
+    }
+
+    func testMultiYearReplayOfTwentyFiveRows() {
+        let today = origin.advanced(by: 1_600)
+        let items = (0..<25).map { make($0.isMultiple(of: 2) ? .doItem : .avoidItem, on: origin.advanced(by: $0)) }
+        let began = Date()
+        let rows = items.map { HistoryRow(item: $0, today: today) }
+        print("History replay of 25 rows across 1,601 dates: \(Date().timeIntervalSince(began)) seconds")
+        for (item, row) in zip(items, rows) {
+            XCTAssertEqual(row[today].level, item.projection(on: today).level)
+        }
+    }
+
+    func testGlassIdentityVariesByDateAndIsStable() {
+        let id = UUID()
+        XCTAssertEqual(GlassPaneMaterial(id: id, day: origin), GlassPaneMaterial(id: id, day: origin))
+        XCTAssertNotEqual(GlassPaneMaterial(id: id, day: origin), GlassPaneMaterial(id: id, day: origin.advanced(by: 1)))
+    }
+
+    private func make(_ kind: DoAvoidKind, on day: CivilDay) -> DoAvoidItem {
+        DoAvoidItem(title: "Example", kind: kind, createdAt: day.utcDate, timeZone: CivilDay.utc)
+    }
+}

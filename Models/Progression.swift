@@ -101,45 +101,61 @@ struct LifecycleProjection: Equatable {
     }
 }
 
-extension DoAvoidItem {
-    func outcome(on day: CivilDay, asOf today: CivilDay) -> DailyOutcome {
-        guard day >= lifecycle.start, day <= today else { return .pending }
-        let entry = entries[day]
+/// Shared one-pass replay for live projections and the civil-day history chart.
+struct LifecycleReplay {
+    let lifecycle: ItemLifecycle
+    let kind: DoAvoidKind
+    let today: CivilDay
+    private(set) var position = ProgressionPosition()
+    private(set) var confirmed = ProgressionPosition()
+    private(set) var provisionalDays = 0
+    private(set) var eligibleOn: CivilDay?
+
+    static func outcome(kind: DoAvoidKind, entry: DayEntry?, day: CivilDay, today: CivilDay) -> DailyOutcome {
         if entry?.isMarked == true { return kind == .doItem ? .successful : .unsuccessful }
         if day == today { return kind == .avoidItem ? .provisional : .pending }
         if kind == .doItem { return .unsuccessful }
         return entry?.avoidConfirmed == true ? .successful : .provisional
     }
 
+    mutating func advance(day: CivilDay, entry: DayEntry?) {
+        let outcome = Self.outcome(kind: kind, entry: entry, day: day, today: today)
+        // Today's unmarked Avoid posts provisional credit when the day ends.
+        if day == today && outcome == .provisional { return }
+        position.apply(outcome, target: lifecycle.target)
+        if outcome == .provisional {
+            provisionalDays += 1
+        } else {
+            confirmed.apply(outcome, target: lifecycle.target)
+        }
+        if eligibleOn == nil, position.level(target: lifecycle.target) == 7,
+           confirmed.level(target: lifecycle.target) == 7 {
+            eligibleOn = day
+        }
+    }
+
+    func projection(completed: Bool) -> LifecycleProjection {
+        LifecycleProjection(target: lifecycle.target, position: position, confirmed: confirmed,
+                            provisionalDays: provisionalDays, eligibleOn: eligibleOn, completed: completed)
+    }
+}
+
+extension DoAvoidItem {
+    func outcome(on day: CivilDay, asOf today: CivilDay) -> DailyOutcome {
+        guard day >= lifecycle.start, day <= today else { return .pending }
+        return LifecycleReplay.outcome(kind: kind, entry: entries[day], day: day, today: today)
+    }
+
     func projection(on today: CivilDay, through lastDay: CivilDay? = nil) -> LifecycleProjection {
         let end = min(today, lastDay ?? today, lifecycle.closedOn ?? today)
-        var position = ProgressionPosition()
-        var confirmed = ProgressionPosition()
-        var provisionalDays = 0
-        var eligibleOn: CivilDay?
+        var replay = LifecycleReplay(lifecycle: lifecycle, kind: kind, today: today)
         if end >= lifecycle.start {
             for offset in 0...lifecycle.start.distance(to: end) {
                 let day = lifecycle.start.advanced(by: offset)
-                let outcome = outcome(on: day, asOf: today)
-                // Today's unmarked Avoid is provisional, with credit posted when the day ends.
-                if day == today && outcome == .provisional { continue }
-                position.apply(outcome, target: lifecycle.target)
-                if outcome == .provisional {
-                    provisionalDays += 1
-                } else {
-                    confirmed.apply(outcome, target: lifecycle.target)
-                }
-                if eligibleOn == nil, position.level(target: lifecycle.target) == 7,
-                   confirmed.level(target: lifecycle.target) == 7 {
-                    eligibleOn = day
-                }
+                replay.advance(day: day, entry: entries[day])
             }
         }
-        return LifecycleProjection(
-            target: lifecycle.target, position: position, confirmed: confirmed,
-            provisionalDays: provisionalDays, eligibleOn: eligibleOn,
-            completed: lifecycle.trophy.map { lastDay == nil || $0.earnedOn <= end } ?? false
-        )
+        return replay.projection(completed: lifecycle.trophy.map { lastDay == nil || $0.earnedOn <= end } ?? false)
     }
 }
 

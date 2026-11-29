@@ -197,6 +197,17 @@ final class DoAvoidStore: ObservableObject {
         return lifecycle.start <= end ? lifecycle.start...end : nil
     }
 
+    func saveHistoryDrafts(_ drafts: [HistoryDate: HistoryDraft]) -> Bool {
+        refreshToday()
+        var next = items
+        for (id, edits) in Dictionary(grouping: drafts.values, by: { $0.date.item }) {
+            guard let index = next.firstIndex(where: { $0.id == id }) else { return false }
+            for edit in edits where !edit.apply(to: &next[index], today: today) { return false }
+            next[index].awardIfEligible(on: today)
+        }
+        return next == items || commit(next)
+    }
+
     private func updateItem(_ itemID: UUID, edit: (inout DoAvoidItem) -> Void) -> Bool {
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return false }
         var next = items
