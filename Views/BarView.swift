@@ -82,7 +82,7 @@ struct BarView: View {
                 }
             }
         }
-        if retirementWarning { values.append("Another miss tomorrow will retire this practice") }
+        if retirementWarning { values.append("Another miss tomorrow will retire this practice automatically and close the current cycle") }
         return values.joined(separator: ", ")
     }
 
@@ -148,16 +148,6 @@ struct BarView: View {
             }
         }
         .foregroundStyle(ink)
-        .overlay(alignment: .topLeading) {
-            if retirementWarning {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .padding(3)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
-        }
         .background(fill)
     }
 
@@ -170,7 +160,15 @@ struct BarView: View {
                 // Reserve the widest label so an award cannot move the title.
                 Text("COMPLETE")
                     .hidden()
-                    .overlay(alignment: .leading) { Text(FieldLevelLabel.text(for: projection)) }
+                    .overlay(alignment: .leading) {
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text(FieldLevelLabel.text(for: projection))
+                            if retirementWarning {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                        }
+                    }
                     .font(.system(.caption2, design: .rounded).monospacedDigit())
             }
             if provisional {

@@ -2,6 +2,56 @@ import XCTest
 
 final class FieldInteractionTests: XCTestCase {
     @MainActor
+    func testInlineRetirementWarnings() throws {
+        try verifyInlineWarnings(appearance: "Flat")
+    }
+
+    @MainActor
+    func testInlineRetirementWarningsWithDynamicTypeAndGlass() throws {
+        try verifyInlineWarnings(appearance: "Glass", largerText: true)
+    }
+
+    @MainActor
+    private func verifyInlineWarnings(appearance: String, largerText: Bool = false) throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)!
+        func stamp(_ date: Date) -> Int {
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            return parts.year! * 10_000 + parts.month! * 100 + parts.day!
+        }
+        let items: [[String: Any]] = ["Read", "M&Ms", "Sketch"].map { title in
+            let start = title == "Sketch" ? today : yesterday
+            let day = stamp(start)
+            return ["id": UUID().uuidString, "title": title, "kind": title == "M&Ms" ? "avoidItem" : "doItem",
+                    "createdDay": day, "createdAt": start.timeIntervalSinceReferenceDate, "isRetired": false,
+                    "lifecycle": ["start": day, "target": 30], "pastLifecycles": [],
+                    "entries": title == "M&Ms" ? [["id": UUID().uuidString, "day": day, "isMarked": true]] : []]
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-field.appearance", appearance, "-field.showsTypeLabels", "YES", "-field.showsClocks", "YES"]
+        if largerText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        }
+        app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = String(decoding: try JSONSerialization.data(
+            withJSONObject: ["version": 4, "items": items]), as: UTF8.self)
+        app.launch()
+        let readDetails = app.buttons["Details for Read"]
+        XCTAssertTrue(readDetails.waitForExistence(timeout: 8))
+        for (title, shouldWarn) in [("Read", true), ("M&Ms", true), ("Sketch", false)] {
+            let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@",
+                                                       title, "Details for")).firstMatch
+            let status = bar.value as? String ?? ""
+            XCTAssertTrue(status.contains("Level 0"))
+            XCTAssertEqual(status.contains("will retire this practice automatically and close the current cycle"), shouldWarn)
+            XCTAssertEqual(readDetails.frame.midX, app.buttons["Details for \(title)"].frame.midX, accuracy: 1)
+        }
+        capture("Inline warnings \(appearance)")
+    }
+
+    @MainActor
     func testAVOIDFieldAfterOpening() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
