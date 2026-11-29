@@ -14,7 +14,7 @@ struct SimulateScheduleProgression {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withFullDate]
-        var csv = ["schedule,pattern,date,cycle,cycle_opportunity,opportunity,elapsed_opportunities,elapsed_calendar_days,outcome,confirmed,conditional,level,high_water,warning,failure_run,recovery_run,phase"]
+        var csv = ["schedule,pattern,date,cycle,cycle_opportunity,opportunity,elapsed_opportunities,elapsed_calendar_days,outcome,confirmed,conditional,level,high_water,warns_for_tomorrow,failure_run,recovery_run,phase"]
         var summary = [
             "# Schedule simulation results", "",
             "The experiment starts on January 1, 2025. Each cell shows final level, confirmed position, elapsed scheduled opportunities, and inclusive calendar days.",
@@ -32,7 +32,7 @@ struct SimulateScheduleProgression {
                     csv.append([schedule.rawValue, pattern.rawValue, formatter.string(from: row.date.utcDate),
                                 String(row.cycle), String(row.cycleOpportunity), row.opportunity.map(String.init) ?? "", String(row.elapsedOpportunities), String(row.elapsedDays),
                                 row.event.rawValue, decimal(row.confirmed),
-                                decimal(row.conditional), String(row.level), decimal(row.highWater), String(row.warning), String(row.failureRun),
+                                decimal(row.conditional), String(row.level), decimal(row.highWater), String(row.warnsForTomorrow), String(row.failureRun),
                                 String(row.recoveryRun), row.phase.rawValue].joined(separator: ","))
                 }
                 let conditional = last.confirmed == last.conditional ? "" : " (conditional \(decimal(last.conditional)))"
@@ -124,7 +124,9 @@ struct SimulateScheduleProgression {
             let peak = schedule.goal / 2
             let misses = retired.filter { $0.event == .failure }
             precondition(misses.last?.phase == .retired && misses.last?.failureRun == 6)
-            precondition(misses.dropLast().last?.warning == true)
+            let warning = retired[retired.count - 2]
+            precondition(warning.level == 0 && warning.warnsForTomorrow)
+            precondition(misses.last?.warnsForTomorrow == false)
             precondition(misses.dropLast().allSatisfy { $0.phase == .active && $0.highWater == Double(peak) })
             let loss = zip([Double(peak)] + misses.map(\.confirmed), misses).map { $0 - $1.confirmed }
             precondition(zip(loss.prefix(5), loss.dropFirst().prefix(4)).allSatisfy { $0 < $1 })
@@ -146,9 +148,36 @@ struct SimulateScheduleProgression {
             precondition(restarted.first { $0.cycle == 2 && $0.event == .success }?.confirmed == 1)
             precondition(restarted.filter { $0.cycle == 1 }.prefix(retired.count).map(\.confirmed) == retired.map(\.confirmed))
             precondition(restarted.last?.phase == .established && restarted.last?.cycleOpportunity == schedule.goal)
-            let ongoing = Experiment.run(schedule: schedule, pattern: .allFailures, observationDays: 730)
-            precondition(ongoing.last?.level == 0 && ongoing.last?.phase == .active)
-            precondition(ongoing.last?.elapsedDays == 730 && ongoing.last!.elapsedOpportunities > schedule.goal)
+            let firstDate = schedule.next(onOrAfter: Experiment.start, starting: Experiment.start)
+            for pattern: Experiment.Pattern in [.allFailures, .avoidInitialViolation] {
+                let today = Experiment.run(schedule: schedule, pattern: pattern, asOf: firstDate)
+                precondition(today.last?.phase == .active && today.last?.event == .pendingFailure)
+                precondition(today.last?.elapsedOpportunities == 0 && today.last?.warnsForTomorrow == false)
+                let finalized = Experiment.run(schedule: schedule, pattern: pattern, asOf: firstDate.advanced(by: 1))
+                precondition(finalized.last?.level == 0 && finalized.last?.phase == .retired)
+                precondition(finalized.last?.date == firstDate && finalized.last?.elapsedOpportunities == 1)
+                precondition(finalized.filter { $0.warnsForTomorrow }.map(\.date) ==
+                             (firstDate == Experiment.start ? [] : [firstDate.advanced(by: -1)]))
+            }
+            let unresolved = Experiment.run(schedule: schedule, pattern: .avoidInitialUnconfirmed)
+            precondition(unresolved.last?.level == 0 && unresolved.last?.phase == .awaitingConfirmation)
+            precondition(unresolved.allSatisfy { $0.confirmed == 0 && $0.failureRun == 0 })
+            let fractional = Experiment.run(schedule: schedule, pattern: .alternating)
+            precondition(fractional.contains { $0.level == 0 && $0.confirmed > 0 && $0.phase == .active })
+            let resumeMiss = Experiment.run(schedule: schedule, pattern: .resumeMiss)
+            precondition(resumeMiss.last?.phase == .retired && resumeMiss.last?.cycle == 2)
+            precondition(resumeMiss.last?.cycleOpportunity == 1 && resumeMiss.last?.highWater == 0)
+            var fractionalPosition = Experiment.Position()
+            fractionalPosition.advance(success: true, goal: schedule.goal)
+            fractionalPosition.advance(success: false, goal: schedule.goal)
+            precondition(!fractionalPosition.retired && fractionalPosition.progress > 0 && fractionalPosition.progress < 1)
+            fractionalPosition.advance(success: false, goal: schedule.goal)
+            precondition(fractionalPosition.retired && fractionalPosition.highWater == 1)
+            var frozen = Experiment.Position()
+            frozen.advance(success: false, goal: schedule.goal)
+            frozen.advance(success: false, goal: schedule.goal)
+            frozen.advance(success: true, goal: schedule.goal)
+            precondition(frozen.retired && frozen.failures == 1 && frozen.progress == 0)
             let archived = Experiment.run(schedule: schedule, pattern: .archived)
             precondition(archived.last?.phase == .archived && archived.last?.elapsedOpportunities == 4)
             precondition(archived.last?.opportunity == nil)

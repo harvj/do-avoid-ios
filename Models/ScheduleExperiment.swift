@@ -62,6 +62,9 @@ enum ScheduleExperiment {
         case mostlyMissed = "Mostly unsuccessful"
         case avoidToday = "AVOID today provisional"
         case avoidUnconfirmed = "AVOID past unconfirmed"
+        case avoidInitialUnconfirmed = "AVOID unconfirmed at L0"
+        case avoidInitialViolation = "AVOID violation at L0"
+        case resumeMiss = "Miss after Resume"
         case allFailures = "All failures"
         case repeatedFailures = "Repeated failure runs"
         case archived = "Explicit archive"
@@ -88,8 +91,9 @@ enum ScheduleExperiment {
             case .mostlyMissed: return index.isMultiple(of: 5) ? .success : .failure
             case .avoidToday: return index == goal ? .todayProvisional : .success
             case .avoidUnconfirmed: return index > goal / 2 ? .unconfirmed : .success
-            case .allFailures: return .failure
-            case .sustained, .restart: return index > goal / 2 ? .failure : .success
+            case .allFailures, .avoidInitialViolation: return .failure
+            case .avoidInitialUnconfirmed: return .unconfirmed
+            case .sustained, .restart, .resumeMiss: return index > goal / 2 ? .failure : .success
             case .severeRecovery, .recoverAtZero:
                 let peak = goal / 2
                 let failures = self == .recoverAtZero
@@ -108,6 +112,7 @@ enum ScheduleExperiment {
         case archive = "Explicit archive"
         case noOpportunity = "Unscheduled"
         case success = "Confirmed success"
+        case pendingFailure = "Failure pending rollover"
         case failure = "Failure"
         case todayProvisional = "Today provisional"
         case unconfirmed = "Past unconfirmed"
@@ -129,8 +134,6 @@ enum ScheduleExperiment {
         private var setbackStart = 0.0
         private(set) var retired = false
 
-        var warning: Bool { highWater >= 1 && progress < 1 }
-
         static func horizon(at position: Double, goal: Int, base: Double = 4) -> Double {
             base + 2 * position / Double(goal)
         }
@@ -149,13 +152,13 @@ enum ScheduleExperiment {
                     highWater = progress
                 }
             } else {
-                let wasWarning = warning
+                let wasLevelZero = ScheduleExperiment.level(progress: progress, goal: goal) == 0
                 if failures == 0 { setbackStart = progress }
                 failures += 1
                 recoveryRun = 0
                 let elapsed = min(1, Double(failures) / Self.horizon(at: setbackStart, goal: goal))
                 progress = setbackStart * (1 - elapsed * elapsed)
-                retired = wasWarning
+                retired = wasLevelZero
             }
         }
     }
@@ -166,7 +169,7 @@ enum ScheduleExperiment {
         let cycle: Int
         let cycleOpportunity: Int
         let highWater: Double
-        let warning: Bool
+        let warnsForTomorrow: Bool
         let elapsedOpportunities: Int
         let elapsedDays: Int
         let event: Event
@@ -201,7 +204,8 @@ enum ScheduleExperiment {
     }
 
     static func run(
-        schedule: Schedule, pattern: Pattern, starting start: CivilDay = Self.start, observationDays: Int = 365
+        schedule: Schedule, pattern: Pattern, starting start: CivilDay = Self.start,
+        observationDays: Int = 365, asOf today: CivilDay? = nil
     ) -> [Row] {
         let goal = schedule.goal
         var elapsedOpportunities = 0
@@ -215,6 +219,7 @@ enum ScheduleExperiment {
 
         for offset in 0..<observationDays {
             let day = start.advanced(by: offset)
+            if let today, day > today { break }
             let restarting = day == restartDate
             if restarting {
                 cycle += 1
@@ -232,11 +237,13 @@ enum ScheduleExperiment {
             } else if archives {
                 event = .archive
             } else if scheduled {
-                event = cycle == 1 ? pattern.outcome(at: cycleOpportunity + 1, goal: goal) : .success
+                let outcome = cycle == 1 ? pattern.outcome(at: cycleOpportunity + 1, goal: goal)
+                    : pattern == .resumeMiss ? .failure : .success
+                event = outcome == .failure && day == today ? .pendingFailure : outcome
             } else {
                 event = .noOpportunity
             }
-            if scheduled && event != .todayProvisional {
+            if scheduled && event != .todayProvisional && event != .pendingFailure {
                 elapsedOpportunities += 1
                 cycleOpportunity += 1
             }
@@ -252,7 +259,7 @@ enum ScheduleExperiment {
                 phase = .archived
             } else if actual.retired {
                 phase = .retired
-                if pattern == .restart && restartDate == nil { restartDate = day.advanced(by: 14) }
+                if (pattern == .restart || pattern == .resumeMiss) && restartDate == nil { restartDate = day.advanced(by: 14) }
             } else if level == 7 {
                 phase = .established
             } else if estimate.progress >= Double(goal) {
@@ -260,13 +267,16 @@ enum ScheduleExperiment {
             } else {
                 phase = .active
             }
+            let warnsForTomorrow = (phase == .active || phase == .awaitingConfirmation) && level == 0
+                && event != .pendingFailure && event != .todayProvisional
+                && schedule.includes(day.advanced(by: 1), starting: anchor)
             rows.append(Row(date: day, opportunity: index, cycle: cycle, cycleOpportunity: cycleOpportunity,
-                            highWater: actual.highWater, warning: actual.warning, elapsedOpportunities: elapsedOpportunities,
+                            highWater: actual.highWater, warnsForTomorrow: warnsForTomorrow, elapsedOpportunities: elapsedOpportunities,
                             elapsedDays: offset + 1, event: event, confirmed: actual.progress,
                             conditional: estimate.progress, level: level, failureRun: actual.failures,
                             recoveryRun: actual.recoveryRun, phase: phase))
             if phase == .established || phase == .archived || event == .todayProvisional
-                || (phase == .retired && pattern != .restart) { break }
+                || (phase == .retired && (restartDate == nil || cycle > 1)) { break }
         }
         return rows
     }

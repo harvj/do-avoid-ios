@@ -37,6 +37,16 @@ final class FieldInteractionTests: XCTestCase {
         restart.name = "Restart"
         restart.lifetime = .keepAlways
         add(restart)
+
+        pattern.tap()
+        app.buttons["All failures"].tap()
+        XCTAssertTrue(result.label.contains("L0 · Retired"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 elapsed opportunities")).firstMatch.exists)
+        XCTAssertEqual(app.images.matching(NSPredicate(format: "label == %@", "Missing tomorrow’s scheduled opportunity will retire this practice")).count, 1)
+        let warning = XCTAttachment(screenshot: app.screenshot())
+        warning.name = "Tomorrow warning"
+        warning.lifetime = .keepAlways
+        add(warning)
     }
     #endif
 

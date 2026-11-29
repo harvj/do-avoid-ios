@@ -251,6 +251,14 @@ private struct ScheduleExperimentLab: View {
                              "L\(row.level) / \(row.confirmed.formatted(.number.precision(.fractionLength(2))))",
                              runLabel(row))
                         .foregroundStyle(row.event == .noOpportunity ? .secondary : .primary)
+                        .overlay(alignment: .trailing) {
+                            if row.warnsForTomorrow {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Missing tomorrow’s scheduled opportunity will retire this practice")
+                            }
+                        }
                 }
             }
             .font(.caption.monospacedDigit())
@@ -264,6 +272,7 @@ private struct ScheduleExperimentLab: View {
             Text(outcome).frame(maxWidth: .infinity, alignment: .leading)
             Text(level).frame(maxWidth: .infinity, alignment: .leading)
             Text(run).frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0).frame(width: 13).accessibilityHidden(true)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -271,7 +280,6 @@ private struct ScheduleExperimentLab: View {
     private func runLabel(_ row: ScheduleExperiment.Row) -> String {
         if row.event == .noOpportunity || row.event == .todayProvisional { return "—" }
         if row.phase != .active { return row.phase.rawValue }
-        if row.warning { return "L0 warning" }
         if row.failureRun > 0 { return "F\(row.failureRun)" }
         if row.recoveryRun > 0 { return "R\(row.recoveryRun)" }
         return "—"
