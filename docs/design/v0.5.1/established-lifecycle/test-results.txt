@@ -1,0 +1,36 @@
+Candidate source
+af6359b8de2ce9f8ab191e10e5e6607a7d9d48d6
+
+production
+Test Case '-[DoAvoidTests.LifecycleStoreTests testEstablishedBehaviorReturnsMonthsLaterWithItsHistory]' passed (0.051 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.019 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testConsolidationKeepsEveryCompletedCycle]' passed (0.000 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testEstablishedMoveOnAndPracticeAgain]' passed (14.728 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testFieldHidesAchievementsButDetailsPreservesAllTiers]' passed (8.337 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testGlassPersistsAndCancelledPressKeepsDailyState]' passed (33.817 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testKeepPracticingReturnsSameBarToLevelOne]' passed (6.096 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (14.612 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (23.639 seconds).
+** TEST SUCCEEDED **
+
+dev
+Test Case '-[DoAvoidTests.LifecycleStoreTests testEstablishedBehaviorReturnsMonthsLaterWithItsHistory]' passed (0.052 seconds).
+Test Case '-[DoAvoidTests.LifecycleStoreTests testVersionTwoReplaysEvidenceAndRestoresOldBackupWithoutDuplicatingTrophies]' passed (0.019 seconds).
+Test Case '-[DoAvoidTests.TrophyDisplayTests testConsolidationKeepsEveryCompletedCycle]' passed (0.001 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testEstablishedMoveOnAndPracticeAgain]' passed (13.641 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testFieldHidesAchievementsButDetailsPreservesAllTiers]' passed (8.258 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testGlassPersistsAndCancelledPressKeepsDailyState]' passed (34.385 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testKeepPracticingReturnsSameBarToLevelOne]' passed (6.218 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testShortMixedFieldSwipesLeaveDailyStateUnchanged]' passed (14.703 seconds).
+Test Case '-[DoAvoidUITests.FieldInteractionTests testSwipeStartingOnSingleItemWorksInBothAppearances]' passed (23.892 seconds).
+** TEST SUCCEEDED **
+
+Simulator and unsigned device builds
+production-sim ** BUILD SUCCEEDED **
+production-device ** BUILD SUCCEEDED **
+dev-sim ** BUILD SUCCEEDED **
+dev-device ** BUILD SUCCEEDED **
+dev-installer ** BUILD SUCCEEDED **
+
+Field fixture with and without previous cycle achievements
+Flat and Diffuse Glass each had zero differing pixels in the sampled Field region.

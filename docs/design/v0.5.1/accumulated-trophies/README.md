@@ -57,3 +57,5 @@ The suites cover consolidation and bounded overflow, preference visibility and p
 Two complete 750-day exports matched in their replay digest, frame manifest, contact sheet and all 21 milestone PNGs. AVFoundation decoded both versions successfully and the sampled first and last frames matched across runs. The earlier export used the same app source. The only change before the final export was the UI test's switch interaction.
 
 The candidate is ready for owner-approved physical evaluation. The simulator review leaves physical swipe and haptic verification pending. No device installation or release was performed.
+
+The [established lifecycle review](../established-lifecycle/) records the subsequent decision to keep achievements in practice history and focus the Field on current practice.
