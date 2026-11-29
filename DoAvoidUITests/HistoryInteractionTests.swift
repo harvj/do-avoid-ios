@@ -67,6 +67,26 @@ final class HistoryInteractionTests: XCTestCase {
         attach("Glass pending change", app)
         app.buttons["history.cancel"].tap()
 
+        // Each half of the visual gap belongs to its nearest tile.
+        let left = editable("Practice 1", daysAgo: 2, app: app)
+        let right = editable("Practice 1", daysAgo: 1, app: app)
+        XCTAssertTrue(left.isHittable)
+        XCTAssertTrue(right.isHittable)
+        XCTAssertEqual(left.frame.maxX, right.frame.minX, accuracy: 1)
+        for (tile, edge) in [(left, 0.98), (right, 0.02)] {
+            let date = String(tile.label.split(separator: ",", maxSplits: 1)[1].dropFirst())
+            tile.coordinate(withNormalizedOffset: CGVector(dx: edge, dy: 0.5)).press(forDuration: 1.5)
+            let dialog = app.sheets.firstMatch
+            XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+            XCTAssertTrue(dialog.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS %@", date
+            )).firstMatch.exists)
+            dialog.buttons["Mark completed"].tap()
+            XCTAssertTrue((tile.value as? String)?.contains("Pending change") == true)
+            app.buttons["history.cancel"].tap()
+        }
+        attach("Adjacent tiles released", app)
+
         let recorded = cell("Daily reading", daysAgo: 3, app: app)
         XCTAssertFalse(recorded.elementType == .button)
         XCTAssertTrue((recorded.value as? String)?.contains("Successful") == true)

@@ -14,6 +14,8 @@ struct TimelineView: View {
     @ScaledMetric(relativeTo: .caption) private var scaledCellWidth = 48.0
     @ScaledMetric(relativeTo: .caption) private var scaledNameWidth = 106.0
 
+    private let tileGap: CGFloat = 3
+
     private var cellWidth: CGFloat { max(44, scaledCellWidth) }
     private var rowHeight: CGFloat { max(44, scaledCellWidth * 0.88) }
     private var nameWidth: CGFloat { min(180, scaledNameWidth) }
@@ -114,7 +116,7 @@ struct TimelineView: View {
                             let inViewport = aligned && x + nameWidth - offset.x < viewport.width
                                 && y + headerHeight - offset.y < viewport.height
                             TimelineCell(item: item, day: date, cell: rows[item.id]?[date] ?? .outside,
-                                         appearance: appearance, pending: drafts[key] != nil,
+                                         appearance: appearance, gap: tileGap, pending: drafts[key] != nil,
                                          canInteract: inViewport) {
                                 editing = key
                             }
@@ -297,6 +299,7 @@ private struct TimelineCell: View {
     let day: CivilDay
     let cell: HistoryCell
     let appearance: FieldAppearance
+    let gap: CGFloat
     let pending: Bool
     let canInteract: Bool
     let edit: () -> Void
@@ -327,17 +330,6 @@ private struct TimelineCell: View {
                 printedCell.accessibilityElement(children: .ignore)
             }
         }
-        .overlay {
-            if appearance == .glass, let level = cell.level {
-                let motion = GlassPaneMotion(pressed: pressed, reduceMotion: reduceMotion)
-                GlassOptics(material: GlassPaneMaterial(id: item.id, day: day),
-                            reflectionScale: ProgressionSkin.ink(for: item.kind, level: level) == .white ? 0.45 : 1,
-                            compression: motion.compression)
-                    .animation(motion.animation, value: motion.compression)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
         .accessibilityLabel("\(item.title), \(day.formatted())")
         .accessibilityValue(accessibilityText)
         .accessibilityIdentifier(cell.editable ? "history.editable" : "history.cell")
@@ -365,9 +357,18 @@ private struct TimelineCell: View {
                     .accessibilityHidden(true)
             }
         }
-        .overlay(alignment: .leading) {
-            if day.dayOfMonth == 1 { Rectangle().fill(.primary.opacity(0.22)).frame(width: 1) }
+        .overlay {
+            if appearance == .glass, let level = cell.level {
+                let motion = GlassPaneMotion(pressed: pressed, reduceMotion: reduceMotion)
+                GlassOptics(material: GlassPaneMaterial(id: item.id, day: day),
+                            reflectionScale: ProgressionSkin.ink(for: item.kind, level: level) == .white ? 0.45 : 1,
+                            compression: motion.compression, fourSided: true)
+                    .clipped()
+                    .animation(motion.animation, value: motion.compression)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
-        .overlay(alignment: .bottom) { Rectangle().fill(.primary.opacity(0.12)).frame(height: 1) }
+        .padding(gap / 2)
     }
 }

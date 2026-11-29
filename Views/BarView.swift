@@ -365,6 +365,7 @@ struct GlassOptics: View, Animatable {
     let material: GlassPaneMaterial
     let reflectionScale: Double
     var compression: CGFloat
+    var fourSided = false
 
     var animatableData: CGFloat {
         get { compression }
@@ -374,7 +375,7 @@ struct GlassOptics: View, Animatable {
     var body: some View {
         Canvas { context, size in
             let pixel = 1 / displayScale
-            let depth = GlassOpticalProfile.edgeDepth(compression: compression)
+            let depth = GlassOpticalProfile.edgeDepth(compression: compression) * (fourSided ? 0.72 : 1)
             let press = Double(compression)
             let width = size.width
             let bottom = size.height
@@ -418,6 +419,23 @@ struct GlassOptics: View, Animatable {
                 Gradient(colors: [.clear, .black.opacity(0.34 + 0.07 * press)]),
                 startPoint: CGPoint(x: 0, y: lowerLip), endPoint: CGPoint(x: 0, y: bottom)
             ))
+            if fourSided {
+                // Keep the corners clean by meeting the top and bottom faces.
+                let sideDepth = max(pixel * 2, depth * 0.65)
+                let sideHeight = max(0, bottom - 2 * pixel)
+                let leftFace = CGRect(x: 0, y: pixel, width: sideDepth, height: sideHeight)
+                let rightFace = leftFace.offsetBy(dx: width - sideDepth, dy: 0)
+                context.fill(Path(leftFace), with: .linearGradient(
+                    Gradient(colors: [.white.opacity(0.50 - 0.26 * press), .clear]),
+                    startPoint: .zero, endPoint: CGPoint(x: sideDepth, y: 0)
+                ))
+                context.fill(Path(rightFace), with: .linearGradient(
+                    Gradient(colors: [.clear, .black.opacity(0.43 - 0.18 * press)]),
+                    startPoint: CGPoint(x: width - sideDepth, y: 0), endPoint: CGPoint(x: width, y: 0)
+                ))
+                stripe(CGRect(x: width - sideDepth, y: pixel, width: pixel, height: sideHeight),
+                       .white.opacity(0.19 - 0.11 * press))
+            }
         }
     }
 
