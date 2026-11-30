@@ -18,6 +18,31 @@ final class PersistenceStoreTests: XCTestCase {
         try FileManager.default.removeItem(at: directory)
     }
 
+    func testVersionSixDailyHistoryAndBackupRestore() throws {
+        let first = CivilDay(containing: Date(), in: CivilDay.utc)
+        let today = first.advanced(by: 2)
+        var item = DoAvoidItem(title: "Drink Water", kind: .doItem, createdAt: first.utcDate, timeZone: CivilDay.utc)
+        item.enableSchedule(.daily)
+        XCTAssertTrue(item.applyCorrection(.successful, on: first, today: today, timestamp: today.utcDate))
+        let items = try JSONSerialization.jsonObject(with: JSONEncoder().encode([item]))
+        try JSONSerialization.data(withJSONObject: ["version": 6, "items": items]).write(to: primary)
+        let migrated = try persistence.load(asOf: today)
+        XCTAssertEqual(migrated.items, [item])
+        XCTAssertEqual(migrated.items[0].lifecycle.dailyRequirement(on: first), 1)
+        XCTAssertEqual(migrated.items[0].entries[first]?.completedCount, 1)
+        XCTAssertNil(migrated.items[0].entries[first.advanced(by: 1)])
+
+        item.changeDailyRequirement(to: 4, on: today)
+        item.setDailyCompletions(2, on: today, timestamp: today.utcDate)
+        let saved = try persistence.save([item], replacing: migrated.primary)
+        _ = try persistence.save([item], replacing: saved)
+        try Data("bad primary".utf8).write(to: primary)
+        let restored = try persistence.load(asOf: today)
+        XCTAssertTrue(restored.didRecoverBackup)
+        XCTAssertEqual(restored.items, [item])
+        XCTAssertEqual(HistoryRow(item: restored.items[0], today: today)[today].mark, .partial(completed: 2, required: 4))
+    }
+
     func testFirstLaunchAndVersionedRoundTrip() throws {
         let initial = try persistence.load()
         XCTAssertEqual(initial.items, [])
@@ -135,11 +160,12 @@ final class PersistenceStoreTests: XCTestCase {
 
     func testUnsupportedVersionDoesNotFallBackOrOverwriteNewerBackup() throws {
         let current = try persistence.save([], replacing: nil)
-        let future = Data(#"{"version":7,"items":[]}"#.utf8)
+        let nextVersion = PersistenceStore.currentVersion + 1
+        let future = Data(#"{"version":\#(nextVersion),"items":[]}"#.utf8)
         try current.write(to: backup)
         try future.write(to: primary)
         XCTAssertThrowsError(try persistence.load()) {
-            guard case PersistenceStore.Failure.unsupportedVersion(7) = $0 else {
+            guard case PersistenceStore.Failure.unsupportedVersion(nextVersion) = $0 else {
                 return XCTFail("Unexpected error: \($0)")
             }
         }

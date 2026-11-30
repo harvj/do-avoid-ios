@@ -252,7 +252,7 @@ final class FieldInteractionTests: XCTestCase {
         row.tap()
         XCTAssertTrue((row.value as? String)?.contains("completed today") == true)
         row.tap()
-        XCTAssertTrue((row.value as? String)?.contains("not yet completed") == true)
+        XCTAssertTrue((row.value as? String)?.contains("completed today") == true)
         details.tap()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
@@ -289,7 +289,7 @@ final class FieldInteractionTests: XCTestCase {
         XCTAssertTrue((doing.value as? String)?.contains("completed today") == true)
         XCTAssertEqual(doing.frame, originalFrame)
         doing.tap()
-        XCTAssertTrue((doing.value as? String)?.contains("not yet completed") == true)
+        XCTAssertTrue((doing.value as? String)?.contains("completed today") == true)
 
         let gold = bar("Gold Do")
         XCTAssertTrue((gold.value as? String)?.contains("awaiting your choice") == true)
@@ -507,6 +507,52 @@ final class FieldInteractionTests: XCTestCase {
         }
         XCTAssertEqual(toggle.value as? String, desired)
         app.buttons["Done"].tap()
+    }
+
+    @MainActor
+    func testDailyRequirementInNewItemAndDetails() throws {
+        continueAfterFailure = false
+        let app = try launch(empty: true)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add New")).firstMatch.tap()
+        let count = app.descendants(matching: .any)["daily.requirement"].firstMatch
+        let schedule = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Schedule")).firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        app.buttons["AVOID"].tap()
+        XCTAssertFalse(count.exists)
+        app.buttons["DO"].tap()
+        schedule.tap()
+        app.buttons["Weekly"].tap()
+        XCTAssertFalse(count.exists)
+        schedule.tap()
+        app.buttons["Daily"].tap()
+        count.tap()
+        app.buttons["3"].tap()
+        capture("new-item-three")
+        let title = app.textFields["Do what?"]
+        title.tap()
+        title.typeText("Stretch")
+        let add = app.buttons["Add DO"]
+        if !add.isHittable { app.swipeUp() }
+        add.tap()
+
+        let bar = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@",
+                                                   "Stretch", "Details for")).firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        bar.tap()
+        bar.tap()
+        XCTAssertTrue((bar.value as? String)?.contains("2 of 3") == true)
+        app.buttons["Details for Stretch"].tap()
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        count.tap()
+        app.buttons["2"].tap()
+        capture("details-two")
+        app.buttons["Done"].tap()
+        XCTAssertTrue((bar.value as? String)?.contains("2 of 2") == true)
+        app.buttons["Details for Stretch"].tap()
+        count.tap()
+        app.buttons["4"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue((bar.value as? String)?.contains("2 of 4") == true)
     }
 
     @MainActor

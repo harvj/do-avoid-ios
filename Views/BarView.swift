@@ -53,9 +53,14 @@ struct BarView: View {
     private var opensDetails: Bool { projection.completed || !item.lifecycle.isScheduled(day) }
     private var fill: Color { ProgressionSkin.fill(for: item.kind, level: projection.level, scheduled: item.lifecycle.schedule != nil) }
 
-    private var daily: FieldDailyIndicator {
-        FieldDailyIndicator(status: item.status(on: day), completed: projection.completed)
+    private var showsCompletionOnAwardDay: Bool {
+        requiredCount > 1 && item.lifecycle.trophy?.earnedOn == day && item.status(on: day) == .completed
     }
+    private var daily: FieldDailyIndicator {
+        FieldDailyIndicator(status: item.status(on: day), completed: projection.completed && !showsCompletionOnAwardDay)
+    }
+    private var requiredCount: Int { item.supportsDailyCompletions ? item.lifecycle.dailyRequirement(on: day) : 1 }
+    private var completedCount: Int { item.entries[day]?.completedCount ?? 0 }
     private var statusDiameter: CGFloat { textSize.isAccessibilitySize ? 34 : 32 }
     private var ink: Color { ProgressionSkin.ink(for: item.kind, level: projection.level, scheduled: item.lifecycle.schedule != nil) }
     private var type: String { item.kind == .doItem ? "DO" : "AVOID" }
@@ -67,11 +72,14 @@ struct BarView: View {
     private var accessibleStatus: String {
         var values: [String]
         if projection.completed {
-            values = [daily.accessibilityValue]
+            values = [FieldDailyIndicator.complete.accessibilityValue]
+            if showsCompletionOnAwardDay { values.append("\(completedCount) of \(requiredCount) completed today") }
         } else if day < item.lifecycle.start {
             values = ["Level \(projection.level), next cycle starts tomorrow"]
         } else {
-            values = ["Level \(projection.level)", item.lifecycle.isScheduled(day) ? daily.accessibilityValue : "Unscheduled today"]
+            let count = requiredCount > 1
+                ? "\(completedCount) of \(requiredCount) completed today" : daily.accessibilityValue
+            values = ["Level \(projection.level)", item.lifecycle.isScheduled(day) ? count : "Unscheduled today"]
             if provisional { values.append("Includes provisional avoidance") }
             if display.clocks, let forecast {
                 if let days = forecast.days {
@@ -110,14 +118,28 @@ struct BarView: View {
                 HStack(spacing: textSize.isAccessibilitySize ? 4 : 6) {
                     if display.labels || provisional { helperColumn }
                     if let forecast { clock(forecast) }
-                    Text(item.title)
-                        .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
-                        .textCase(.uppercase)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                    if !projection.completed { statusColumn }
+                    VStack(spacing: 3) {
+                        Text(item.title)
+                            .font(.system(textSize.isAccessibilitySize ? .title2 : .title, design: .rounded).weight(.semibold))
+                            .textCase(.uppercase)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
+                            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                        if requiredCount > 1 {
+                            HStack(spacing: 4) {
+                                ForEach(0..<requiredCount, id: \.self) { index in
+                                    Circle()
+                                        .fill(index < completedCount ? ink : .clear)
+                                        .overlay { Circle().strokeBorder(ink, lineWidth: 1) }
+                                        .frame(width: 6, height: 6)
+                                }
+                            }
+                            .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    if !projection.completed || showsCompletionOnAwardDay { statusColumn }
                 }
                 .padding(.leading, textSize.isAccessibilitySize ? 8 : 12)
                 .padding(.trailing, onDetails == nil ? 12 : 0)
@@ -133,7 +155,7 @@ struct BarView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(display.labels ? "\(type), \(item.title)" : item.title)
             .accessibilityValue(accessibleStatus)
-            .accessibilityHint(opensDetails ? "Opens item details" : (item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
+            .accessibilityHint(opensDetails ? "Opens item details" : (item.supportsDailyCompletions ? "Records one completion when available" : item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
 
             if let onDetails {
                 Button(action: onDetails) {

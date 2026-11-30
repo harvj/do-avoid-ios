@@ -10,6 +10,7 @@ struct CreateItemView: View {
     @State private var kind: DoAvoidKind = .doItem
 
     @State private var schedule = PracticeSchedule.daily
+    @State private var dailyRequirement = 1
 
     private var theme: ItemPresentationTheme { ItemPresentationTheme(kind: kind, colorScheme: colorScheme) }
     private var accent: Color { theme.accent }
@@ -56,13 +57,18 @@ struct CreateItemView: View {
                 .background(theme.surface,
                             in: RoundedRectangle(cornerRadius: 18))
 
-                ScheduleFields(schedule: $schedule, anchor: store.today)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(15)
-                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                VStack(alignment: .leading, spacing: 12) {
+                    ScheduleFields(schedule: $schedule, anchor: store.today)
+                    if kind == .doItem && schedule.cadence == .daily {
+                        DailyRequirementPicker(selection: $dailyRequirement)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(15)
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
 
                 Button {
-                    if store.createItem(title: title, kind: kind, schedule: schedule) { onDone() }
+                    if store.createItem(title: title, kind: kind, schedule: schedule, dailyRequirement: dailyRequirement) { onDone() }
                 } label: {
                     Text(kind == .doItem ? "Add DO" : "Add AVOID")
                         .font(.body.weight(.semibold))
@@ -276,5 +282,19 @@ struct ItemContextTitle: View {
             .font(.headline)
             .foregroundStyle(ItemPresentationTheme(kind: kind, colorScheme: colorScheme).ink)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct DailyRequirementPicker: View {
+    @Binding var selection: Int
+
+    var body: some View {
+        Picker("Completions per day", selection: $selection) {
+            ForEach(1...4, id: \.self) { count in
+                Text("\(count)").tag(count)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("daily.requirement")
     }
 }

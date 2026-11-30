@@ -96,24 +96,52 @@ final class DoAvoidStore: ObservableObject {
     }
 
     @discardableResult
-    func createItem(title: String, kind: DoAvoidKind, schedule: PracticeSchedule = .daily) -> Bool {
+    func createItem(title: String, kind: DoAvoidKind, schedule: PracticeSchedule = .daily, dailyRequirement: Int = 1) -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, schedule.valid else { return false }
+        guard !title.isEmpty, schedule.valid, (1...4).contains(dailyRequirement) else { return false }
         refreshToday()
         var item = DoAvoidItem(title: title, kind: kind, createdAt: now(), timeZone: timeZone())
         item.enableSchedule(schedule)
+        if item.supportsDailyCompletions && dailyRequirement > 1 {
+            item.changeDailyRequirement(to: dailyRequirement, on: today)
+        }
         return commit(items + [item])
     }
 
     @discardableResult
     func toggleToday(for itemID: UUID) -> Bool {
+        let previousDay = today
         refreshToday()
+        if previousDay != today { civilDayChanged() }
         let day = today
         guard let item = items.first(where: { $0.id == itemID }), !item.isRetired,
               item.lifecycle.trophy == nil, item.lifecycle.isScheduled(day) else { return false }
+        if item.supportsDailyCompletions {
+            let completed = item.entries[day]?.completedCount ?? 0
+            guard completed < item.lifecycle.dailyRequirement(on: day) else { return false }
+            return updateItem(itemID) {
+                $0.setDailyCompletions(completed + 1, on: day)
+                $0.awardIfEligible(on: day)
+            }
+        }
         return updateItem(itemID) {
             $0.toggleMarked(on: day)
             $0.awardIfEligible(on: day)
+        }
+    }
+
+    @discardableResult
+    func changeDailyRequirement(for itemID: UUID, to required: Int) -> Bool {
+        civilDayChanged()
+        guard (1...4).contains(required),
+              let item = items.first(where: { $0.id == itemID }), item.supportsDailyCompletions else { return false }
+        if (item.nextDailyRequirement ?? item.lifecycle.dailyRequirement(on: max(today, item.lifecycle.start))) == required { return true }
+        return updateItem(itemID) {
+            if $0.isRetired {
+                $0.nextDailyRequirement = required
+            } else {
+                $0.changeDailyRequirement(to: required, on: today)
+            }
         }
     }
 

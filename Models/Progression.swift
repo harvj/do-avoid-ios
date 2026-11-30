@@ -16,6 +16,7 @@ enum DailyOutcome: String {
     case provisional
     case unconfirmed
     case pending
+    case partial
 }
 
 /// Replayable, shared mathematics. Only the daily outcome adapter knows the item kind.
@@ -35,7 +36,7 @@ struct ProgressionPosition: Equatable {
     mutating func apply(_ outcome: DailyOutcome, target: TargetLifetime) {
         let goal = Double(target.rawValue)
         switch outcome {
-        case .pending:
+        case .pending, .partial:
             return
         case .successful, .provisional, .unconfirmed:
             successes += 1
@@ -161,6 +162,7 @@ struct LifecycleReplay {
 
     static func outcome(kind: DoAvoidKind, entry: DayEntry?, day: CivilDay, today: CivilDay) -> DailyOutcome {
         if entry?.isMarked == true { return kind == .doItem ? .successful : .unsuccessful }
+        if kind == .doItem, let completed = entry?.dailyCompletions, completed > 0 { return .partial }
         if day == today { return kind == .avoidItem ? .provisional : .pending }
         if kind == .doItem { return .unsuccessful }
         return entry?.avoidConfirmed == true ? .successful : .unconfirmed
@@ -174,7 +176,7 @@ struct LifecycleReplay {
             let goal = schedule.goal
             let isFinal = day < today && day >= (lifecycle.appliesRetirementFrom ?? lifecycle.start)
             switch outcome {
-            case .provisional, .pending:
+            case .provisional, .pending, .partial:
                 return
             case .unconfirmed:
                 provisionalDays += 1

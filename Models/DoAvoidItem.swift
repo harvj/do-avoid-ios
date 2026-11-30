@@ -16,6 +16,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     let createdDay: CivilDay
     private(set) var entries: [CivilDay: DayEntry]
     var isRetired: Bool
+    var nextDailyRequirement: Int?
     var lifecycle: ItemLifecycle
     private(set) var pastLifecycles: [PastLifecycle]
     private(set) var corrections: [HistoryCorrection] = []
@@ -49,7 +50,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, kind, createdAt, createdDay, entries, isRetired, lifecycle, pastLifecycles, corrections
+        case id, title, kind, createdAt, createdDay, entries, isRetired, lifecycle, pastLifecycles, corrections, nextDailyRequirement
     }
 
     init(from decoder: Decoder) throws {
@@ -58,6 +59,9 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         var entries: [CivilDay: DayEntry] = [:]
         var ids: Set<UUID> = []
         for entry in records {
+            guard entry.validDailyCompletions else {
+                throw DecodingError.dataCorruptedError(forKey: .entries, in: container, debugDescription: "Invalid daily count")
+            }
             guard entries[entry.day] == nil, ids.insert(entry.id).inserted else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .entries, in: container, debugDescription: "Duplicate day or entry ID"
@@ -74,6 +78,10 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
             entries: entries,
             isRetired: try container.decode(Bool.self, forKey: .isRetired)
         )
+        nextDailyRequirement = try container.decodeIfPresent(Int.self, forKey: .nextDailyRequirement)
+        if let nextDailyRequirement, !(1...4).contains(nextDailyRequirement) {
+            throw DecodingError.dataCorruptedError(forKey: .nextDailyRequirement, in: container, debugDescription: "Invalid daily requirement")
+        }
         corrections = try container.decodeIfPresent([HistoryCorrection].self, forKey: .corrections) ?? []
         guard corrections.allSatisfy({ $0.day >= $0.cycleStart &&
             ($0.before == nil || $0.before?.day == $0.day) &&
@@ -95,7 +103,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
                 guard past.lifecycle.start >= start, let end = past.lifecycle.closedOn,
                       end <= lifecycle.start, Self.valid(past.lifecycle),
                       Set(past.entries.map(\.day)).count == past.entries.count,
-                      past.entries.allSatisfy({ ids.insert($0.id).inserted }) else {
+                      past.entries.allSatisfy({ $0.validDailyCompletions && ids.insert($0.id).inserted }) else {
                     throw DecodingError.dataCorruptedError(forKey: .pastLifecycles, in: container, debugDescription: "Invalid past lifecycle")
                 }
                 start = end
@@ -111,6 +119,11 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
 
     private static func valid(_ lifecycle: ItemLifecycle) -> Bool {
         if lifecycle.schedule?.valid == false { return false }
+        if let changes = lifecycle.dailyRequirementChanges {
+            guard (lifecycle.schedule?.cadence ?? .daily) == .daily,
+                  changes.allSatisfy({ $0.day >= lifecycle.start && (1...4).contains($0.required) }),
+                  zip(changes, changes.dropFirst()).allSatisfy({ $0.day < $1.day }) else { return false }
+        }
         if let end = lifecycle.closedOn, end < lifecycle.start { return false }
         if let trophy = lifecycle.trophy {
             if trophy.earnedOn < lifecycle.start { return false }
@@ -133,6 +146,7 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         try container.encode(isRetired, forKey: .isRetired)
         try container.encode(lifecycle, forKey: .lifecycle)
         try container.encode(pastLifecycles, forKey: .pastLifecycles)
+        try container.encodeIfPresent(nextDailyRequirement, forKey: .nextDailyRequirement)
         if !corrections.isEmpty { try container.encode(corrections, forKey: .corrections) }
     }
 
@@ -177,15 +191,59 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         }
     }
 
+    var supportsDailyCompletions: Bool {
+        kind == .doItem && (lifecycle.schedule?.cadence ?? .daily) == .daily
+    }
+
+    mutating func changeDailyRequirement(to required: Int, on day: CivilDay) {
+        let effectiveDay = max(day, lifecycle.start)
+        var changes = lifecycle.dailyRequirementChanges ?? []
+        changes.removeAll { $0.day == effectiveDay }
+        changes.append(DailyRequirementChange(day: effectiveDay, required: required))
+        lifecycle.dailyRequirementChanges = changes.sorted { $0.day < $1.day }
+        guard effectiveDay == day else { return }
+        if var entry = entries[day] {
+            entry.setDailyCompletions(entry.completedCount, required: required)
+            entries[day] = entry
+        }
+        if lifecycle.trophy?.earnedOn == day, lifecycle.closedOn == nil, entries[day]?.isMarked != true {
+            lifecycle.trophy = nil
+        }
+        awardIfEligible(on: day)
+    }
+
+    mutating func setDailyCompletions(_ completed: Int, on day: CivilDay, timestamp: Date? = nil) {
+        let before = entries[day]
+        var entry = before ?? DayEntry(day: day)
+        entry.setDailyCompletions(completed, required: lifecycle.dailyRequirement(on: day))
+        entries[day] = entry
+        if let timestamp, before != entry {
+            corrections.append(HistoryCorrection(cycleStart: lifecycle.start, day: day, timestamp: timestamp,
+                                                 before: before, after: entry))
+        }
+    }
+
     mutating func toggleMarked(on day: CivilDay) {
         var entry = entries[day] ?? DayEntry(day: day)
-        entry.isMarked.toggle()
+        if let required = entry.dailyRequirement {
+            entry.setDailyCompletions(entry.isMarked ? 0 : required, required: required)
+        } else {
+            entry.isMarked.toggle()
+        }
         entry.outcomeUnrecorded = nil
         if kind == .avoidItem { entry.avoidConfirmed = nil }
         entries[day] = entry
     }
 
     mutating func updateEntry(on day: CivilDay, isMarked: Bool, note: String?, count: Int?) {
+        if supportsDailyCompletions, let previous = entries[day], let required = previous.dailyRequirement {
+            var entry = previous
+            if entry.isMarked != isMarked { entry.setDailyCompletions(isMarked ? required : 0, required: required) }
+            entry.note = note
+            entry.count = count
+            entries[day] = entry
+            return
+        }
         let confirmation = isMarked ? nil : entries[day]?.avoidConfirmed
         entries[day] = DayEntry(
             id: entries[day]?.id ?? UUID(), day: day, isMarked: isMarked, note: note,
@@ -217,6 +275,11 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         guard canEditHistory(on: day, today: today),
               HistoryDraft.choices(kind: kind, day: day, today: today).contains(outcome) else { return false }
         let before = entries[day]
+        if supportsDailyCompletions, before?.dailyRequirement != nil || lifecycle.dailyRequirement(on: day) > 1 {
+            setDailyCompletions(outcome == .successful ? lifecycle.dailyRequirement(on: day) : 0,
+                                on: day, timestamp: timestamp)
+            return true
+        }
         if kind == .doItem && outcome == .pending {
             if var entry = before, entry.note != nil || entry.count != nil {
                 entry.isMarked = false
@@ -242,7 +305,9 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
 
     private func apply(_ outcome: DailyOutcome, to entry: inout DayEntry) {
         entry.outcomeUnrecorded = nil
-        if kind == .doItem {
+        if let required = entry.dailyRequirement {
+            entry.setDailyCompletions(outcome == .successful ? required : 0, required: required)
+        } else if kind == .doItem {
             entry.isMarked = outcome == .successful
         } else {
             entry.isMarked = outcome == .unsuccessful
@@ -324,6 +389,13 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         pastLifecycles.append(PastLifecycle(lifecycle: closed, entries: allEntriesSorted))
         entries = [:]
         lifecycle = ItemLifecycle(start: start, target: target, schedule: schedule ?? closed.schedule)
+        if supportsDailyCompletions {
+            let required = nextDailyRequirement ?? closed.dailyRequirement(on: day)
+            if required > 1 {
+                lifecycle.dailyRequirementChanges = [DailyRequirementChange(day: start, required: required)]
+            }
+        }
+        nextDailyRequirement = nil
         isRetired = false
     }
 }

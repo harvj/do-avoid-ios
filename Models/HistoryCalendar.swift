@@ -16,8 +16,11 @@ struct HistoryCalendar {
 enum HistoryMark: Equatable {
     case success, failure, provisional, unconfirmed, missing, unscheduled, retirementGap, beforeCreation, outside, uncertain, awaitingAcknowledgment
 
+    case partial(completed: Int, required: Int)
+
     var label: String {
         switch self {
+        case let .partial(completed, required): return "\(completed) of \(required) completed"
         case .success: return "Successful"
         case .failure: return "Unsuccessful"
         case .provisional: return "Provisional avoidance"
@@ -38,7 +41,7 @@ enum HistoryMark: Equatable {
         case .failure: return "xmark"
         case .provisional, .unconfirmed: return "circle.dotted"
         case .uncertain: return "questionmark"
-        case .beforeCreation, .unscheduled: return nil
+        case .beforeCreation, .unscheduled, .partial: return nil
         case .outside, .retirementGap: return "minus"
         case .awaitingAcknowledgment: return "hourglass"
         case .missing: return nil
@@ -46,6 +49,12 @@ enum HistoryMark: Equatable {
     }
 
     static func recorded(kind: DoAvoidKind, entry: DayEntry?, day: CivilDay, today: CivilDay) -> Self {
+        if kind == .doItem, let entry, let required = entry.dailyRequirement {
+            let completed = entry.completedCount
+            if completed >= required { return .success }
+            if completed > 0 { return .partial(completed: completed, required: required) }
+            return day == today ? .missing : .failure
+        }
         switch (kind, entry) {
         case (.doItem, .some(let entry)):
             return entry.isMarked ? .success : entry.outcomeUnrecorded == true ? .missing : .failure
@@ -63,6 +72,7 @@ struct HistoryCell: Equatable {
     var provisionalLevel = false
     var editable = false
     var usesScheduledLevels = false
+    var dailyCount: String?
 
     func showsFailure(on day: CivilDay, today: CivilDay) -> Bool {
         mark == .failure || (mark == .missing && level != nil && level != 7 && day < today)
@@ -89,9 +99,12 @@ struct HistoryDraft: Equatable {
     let cycleStart: CivilDay
     let original: DayEntry?
     let outcome: DailyOutcome
+    var completedCount: Int?
+    var requiredCount: Int?
 
     static func recordedOutcome(kind: DoAvoidKind, entry: DayEntry?, day: CivilDay, today: CivilDay) -> DailyOutcome {
         switch HistoryMark.recorded(kind: kind, entry: entry, day: day, today: today) {
+        case .partial: return .partial
         case .success: return .successful
         case .failure: return .unsuccessful
         case .provisional: return .provisional
@@ -116,10 +129,34 @@ struct HistoryDraft: Equatable {
         self.outcome = outcome
     }
 
+    init?(item: DoAvoidItem, day: CivilDay, today: CivilDay, completedCount: Int) {
+        let required = item.lifecycle.dailyRequirement(on: day)
+        guard item.supportsDailyCompletions, item.canEditHistory(on: day, today: today),
+              (0...required).contains(completedCount),
+              completedCount != (item.entries[day]?.completedCount ?? 0) else { return nil }
+        date = HistoryDate(item: item.id, day: day)
+        cycleStart = item.lifecycle.start
+        original = item.entries[day]
+        self.completedCount = completedCount
+        requiredCount = required
+        outcome = completedCount >= required ? .successful
+            : completedCount > 0 ? .partial : day == today ? .pending : .unsuccessful
+    }
+
+    var countLabel: String? {
+        guard let completedCount, let requiredCount else { return nil }
+        return "\(completedCount) of \(requiredCount)"
+    }
+
     func apply(to item: inout DoAvoidItem, today: CivilDay, timestamp: Date? = nil) -> Bool {
         guard item.id == date.item, item.lifecycle.start == cycleStart,
-              item.canEditHistory(on: date.day, today: today), item.entries[date.day] == original,
-              Self.choices(kind: item.kind, day: date.day, today: today).contains(outcome) else { return false }
+              item.canEditHistory(on: date.day, today: today), item.entries[date.day] == original else { return false }
+        if let completedCount {
+            guard item.supportsDailyCompletions,
+                  item.lifecycle.dailyRequirement(on: date.day) == requiredCount else { return false }
+            item.setDailyCompletions(completedCount, on: date.day, timestamp: timestamp)
+            return true
+        }
         return item.applyCorrection(outcome, on: date.day, today: today, timestamp: timestamp)
     }
 }
@@ -205,14 +242,19 @@ struct HistoryRow {
                 let entry = period.entries[day]
                 let completed = period.lifecycle.trophy.map { day > $0.earnedOn } ?? false
                 let projection = replay.projection(completed: completed)
+                let daily = item.kind == .doItem && (period.lifecycle.schedule?.cadence ?? .daily) == .daily
+                let required = entry?.dailyRequirement ?? period.lifecycle.dailyRequirement(on: day)
                 let mark: HistoryMark = period.lifecycle.isMissingDuringRetirementGap(day, entry: entry) ? .retirementGap
                     : !period.lifecycle.isScheduled(day) && entry == nil ? .unscheduled
                     : completed && entry == nil ? .awaitingAcknowledgment
+                    : daily && required > 1 && entry == nil && day < today ? .failure
                     : .recorded(kind: item.kind, entry: entry, day: day, today: today)
+                let count = daily && mark != .retirementGap && mark != .awaitingAcknowledgment
+                    ? "\(entry?.completedCount ?? 0) of \(required)" : nil
                 cells[day] = HistoryCell(level: projection.level, mark: mark,
                                          provisionalLevel: !completed && replay.provisionalLevel,
                                          editable: editable && period.attempt == nil && original.canEditHistory(on: day, today: today),
-                                         usesScheduledLevels: period.lifecycle.schedule != nil)
+                                         usesScheduledLevels: period.lifecycle.schedule != nil, dailyCount: count)
                 replay.advance(day: day, entry: entry)
             }
         }

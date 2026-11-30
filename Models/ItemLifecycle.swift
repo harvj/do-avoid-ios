@@ -5,6 +5,11 @@ struct CompletionTrophy: Codable, Equatable {
     var acknowledgedOn: CivilDay?
 }
 
+struct DailyRequirementChange: Codable, Equatable {
+    let day: CivilDay
+    let required: Int
+}
+
 struct ItemLifecycle: Codable, Equatable {
     let start: CivilDay
     var target: TargetLifetime
@@ -13,6 +18,11 @@ struct ItemLifecycle: Codable, Equatable {
     var endUncertain: Bool?
     var trophy: CompletionTrophy?
     var schedule: PracticeSchedule?
+    var dailyRequirementChanges: [DailyRequirementChange]?
+
+    func dailyRequirement(on day: CivilDay) -> Int {
+        dailyRequirementChanges?.last { $0.day <= day }?.required ?? 1
+    }
     var appliesRetirementFrom: CivilDay?
     var automaticallyRetired: Bool?
     var prematureRetirementGap: ClosedRange<CivilDay>?

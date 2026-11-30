@@ -47,6 +47,12 @@ struct ItemDetailsView: View {
                     .listRowBackground(theme.surface)
                     LabeledContent("State", value: projection.completed ? "Level 7 · Established" : "Level \(projection.level)")
                     LabeledContent("Schedule", value: item.lifecycle.schedule?.title ?? "Daily")
+                    if item.supportsDailyCompletions {
+                        DailyRequirementPicker(selection: Binding(
+                            get: { item.nextDailyRequirement ?? item.lifecycle.dailyRequirement(on: max(store.today, item.lifecycle.start)) },
+                            set: { store.changeDailyRequirement(for: item.id, to: $0) }
+                        ))
+                    }
                     if let schedule = item.lifecycle.schedule {
                         LabeledContent("Ideal cycle", value: "\(schedule.goal) opportunities")
                         if !item.isRetired && !projection.completed {
@@ -331,7 +337,13 @@ struct ItemHistoryView: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text(label(state, kind: item.kind, current: current)).foregroundStyle(.secondary)
+                let lifecycle = attempt.map { item.pastLifecycles[$0].lifecycle } ?? item.lifecycle
+                if item.kind == .doItem, (lifecycle.schedule?.cadence ?? .daily) == .daily, lifecycle.isScheduled(day) {
+                    let required = entry?.dailyRequirement ?? lifecycle.dailyRequirement(on: day)
+                    Text("\(entry?.completedCount ?? 0) of \(required)").foregroundStyle(.secondary)
+                } else {
+                    Text(label(state, kind: item.kind, current: current)).foregroundStyle(.secondary)
+                }
                 if editable {
                     Image(systemName: "chevron.up.chevron.down").font(.caption2)
                         .foregroundStyle(ItemPresentationTheme(kind: item.kind, colorScheme: colorScheme).ink)
@@ -354,9 +366,22 @@ struct ItemHistoryView: View {
         let current = day == store.today
         let state = HistoryDraft.recordedOutcome(kind: item.kind, entry: entry, day: day, today: store.today)
         return ItemContextPanel(kind: item.kind, title: item.title, subtitle: day.formatted(),
-                                message: label(state, kind: item.kind, current: current),
+                                message: entry?.dailyRequirement.map { "\(entry?.completedCount ?? 0) of \($0)" }
+                                    ?? label(state, kind: item.kind, current: current),
                                 onDismiss: { selectedDay = nil }) {
-            if item.kind == .doItem {
+            if item.supportsDailyCompletions,
+               item.lifecycle.schedule == .daily || entry?.dailyRequirement != nil
+                   || item.lifecycle.dailyRequirement(on: day) > 1 {
+                let required = item.lifecycle.dailyRequirement(on: day)
+                ForEach(0...required, id: \.self) { count in
+                    Button("\(count) of \(required)") {
+                        if let draft = HistoryDraft(item: item, day: day, today: store.today, completedCount: count) {
+                            _ = store.saveHistoryDrafts([draft.date: draft])
+                        }
+                        selectedDay = nil
+                    }
+                }
+            } else if item.kind == .doItem {
                 outcomeButton("Completed", outcome: .successful, day: day)
                 outcomeButton("Unmarked", outcome: .unsuccessful, day: day)
             } else {

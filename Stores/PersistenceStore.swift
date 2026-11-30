@@ -1,7 +1,7 @@
 import Foundation
 
 struct PersistenceStore {
-    static let currentVersion = 6
+    static let currentVersion = 7
 
     enum Failure: LocalizedError {
         case unsupportedVersion(Int)

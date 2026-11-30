@@ -2,6 +2,112 @@ import XCTest
 
 final class HistoryInteractionTests: XCTestCase {
     @MainActor
+    func testDailyCountEvidenceFlat() throws {
+        try verifyDailyCountEvidence(appearance: "Flat")
+    }
+
+    @MainActor
+    func testDailyCountEvidenceGlass() throws {
+        try verifyDailyCountEvidence(appearance: "Glass")
+    }
+
+    @MainActor
+    private func verifyDailyCountEvidence(appearance: String) throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let calendar = Calendar.current
+        func date(_ age: Int) -> Date { calendar.date(byAdding: .day, value: -age, to: .now)! }
+        func stamp(_ age: Int) -> Int {
+            let parts = calendar.dateComponents([.year, .month, .day], from: date(age))
+            return parts.year! * 10_000 + parts.month! * 100 + parts.day!
+        }
+        func record(_ age: Int, _ completed: Int, _ required: Int) -> [String: Any] {
+            ["id": UUID().uuidString, "day": stamp(age), "isMarked": completed >= required,
+             "dailyCompletions": completed, "dailyRequirement": required]
+        }
+        func item(_ title: String, age: Int, required: Int, entries: [[String: Any]],
+                  changes: [[String: Int]]? = nil) -> [String: Any] {
+            ["id": UUID().uuidString, "title": title, "kind": "doItem", "createdDay": stamp(age),
+             "createdAt": date(age).timeIntervalSinceReferenceDate, "isRetired": false, "entries": entries,
+             "pastLifecycles": [], "lifecycle": ["start": stamp(age), "target": 30,
+                "schedule": ["cadence": "daily", "weekdays": []],
+                "dailyRequirementChanges": changes ?? [["day": stamp(age), "required": required]]]]
+        }
+        let items = [
+            item("Drink Water", age: 4, required: 4, entries: [record(4, 4, 4), record(3, 1, 4), record(1, 2, 3)],
+                 changes: [["day": stamp(4), "required": 4], ["day": stamp(1), "required": 3],
+                           ["day": stamp(0), "required": 4]]),
+            item("Take Meds", age: 0, required: 2, entries: []),
+            item("Read", age: 0, required: 1, entries: []),
+        ]
+        let app = XCUIApplication()
+        app.launchArguments = ["-field.appearance", appearance]
+        app.launchEnvironment["DOAVOID_UI_TEST_HISTORY"] = String(decoding: try JSONSerialization.data(
+            withJSONObject: ["version": 7, "items": items]), as: UTF8.self)
+        app.launch()
+        let water = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@",
+                                                     "Drink Water", "Details for")).firstMatch
+        let meds = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] %@ AND NOT label BEGINSWITH[c] %@",
+                                                    "Take Meds", "Details for")).firstMatch
+        XCTAssertTrue(water.waitForExistence(timeout: 8))
+        let height = water.frame.height
+        app.buttons["Details for Drink Water"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        app.buttons["field.filter.DOs"].tap()
+        XCTAssertTrue((water.value as? String)?.contains("0 of 4") == true)
+        attach("field-water-0", app)
+        water.tap()
+        XCTAssertTrue((water.value as? String)?.contains("1 of 4") == true)
+        attach("field-water-1", app)
+        water.tap()
+        XCTAssertTrue((water.value as? String)?.contains("2 of 4") == true)
+        attach("field-water-2", app)
+        meds.tap()
+        XCTAssertTrue((meds.value as? String)?.contains("1 of 2") == true)
+        attach("field-meds-1", app)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let zoomOut = app.buttons["Zoom out"]
+        XCTAssertTrue(zoomOut.waitForExistence(timeout: 8))
+        zoomOut.tap()
+        let yesterday = editable("Drink Water", daysAgo: 1, app: app)
+        XCTAssertTrue((yesterday.value as? String)?.contains("2 of 3 completed") == true)
+        XCTAssertTrue((editable("Drink Water", daysAgo: 4, app: app).value as? String)?.contains("Successful") == true)
+        XCTAssertTrue((editable("Drink Water", daysAgo: 2, app: app).value as? String)?.contains("Unsuccessful") == true)
+        XCTAssertTrue((editable("Take Meds", daysAgo: 0, app: app).value as? String)?.contains("1 of 2 completed") == true)
+        XCTAssertTrue((editable("Read", daysAgo: 0, app: app).value as? String)?.contains("Unrecorded") == true)
+        attach("history-min", app)
+        yesterday.tap()
+        XCTAssertTrue(app.buttons["1 of 3"].waitForExistence(timeout: 4))
+        app.buttons["1 of 3"].tap()
+        XCTAssertTrue((yesterday.value as? String)?.contains("1 of 3 completed") == true)
+        attach("history-correction-preview", app)
+        app.buttons["history.cancel"].tap()
+        XCTAssertTrue((yesterday.value as? String)?.contains("2 of 3 completed") == true)
+        yesterday.tap()
+        app.buttons["1 of 3"].tap()
+        app.buttons["history.save"].tap()
+        XCTAssertTrue((yesterday.value as? String)?.contains("1 of 3 completed") == true)
+        XCTAssertFalse(app.buttons["history.pending"].exists)
+
+        let zoomIn = app.buttons["Zoom in"]
+        for _ in 0..<7 { zoomIn.tap() }
+        XCTAssertEqual(zoomOut.value as? String, "250 percent")
+        attach("history-max", app)
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(water.waitForExistence(timeout: 5))
+        water.tap()
+        water.tap()
+        water.tap()
+        XCTAssertTrue((water.value as? String)?.contains("4 of 4") == true)
+        XCTAssertEqual(water.frame.height, height, accuracy: 1)
+        attach("field-water-4", app)
+    }
+
+    @MainActor
     func testPersistedScheduledAVOIDHistory() throws {
         let app = try launch(appearance: "Glass", ownerExamples: true)
         defer { XCUIDevice.shared.orientation = .portrait }

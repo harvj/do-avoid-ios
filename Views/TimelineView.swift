@@ -93,7 +93,22 @@ struct TimelineView: View {
 
         return ItemContextPanel(kind: item.kind, title: item.title, subtitle: date.day.formatted(),
                                 message: inspection(for: date), dismissTitle: editable ? "Cancel" : "Done", onDismiss: { editing = nil }) {
-            if editable {
+            if editable && item.supportsDailyCompletions,
+               item.lifecycle.schedule == .daily || item.entries[date.day]?.dailyRequirement != nil
+                   || item.lifecycle.dailyRequirement(on: date.day) > 1 {
+                let required = item.lifecycle.dailyRequirement(on: date.day)
+                let current = drafts[date]?.completedCount ?? item.entries[date.day]?.completedCount ?? 0
+                HStack(spacing: 6) {
+                    ForEach(0...required, id: \.self) { count in
+                        Button("\(count)") {
+                            updateDraft(HistoryDraft(item: item, day: date.day, today: store.today, completedCount: count), at: date)
+                            editing = nil
+                        }
+                        .accessibilityLabel("\(count) of \(required)")
+                        .disabled(count == current)
+                    }
+                }
+            } else if editable {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         editorActions(choices, for: date, kind: item.kind)
@@ -377,8 +392,9 @@ struct TimelineView: View {
         let level = displayed[date.day].level.map { "Level \($0)" } ?? "No known level"
         let type = item.kind == .doItem ? "DO" : "AVOID"
         var lines = ["\(type) · \(level) · \(status)", "Recorded outcome: \(original.mark.label)"]
+        if let count = original.dailyCount { lines.append(count) }
         if let draft = drafts[date] {
-            lines.append("Pending: \(dateOutcomeLabel(draft.outcome, kind: item.kind))")
+            lines.append("Pending: \(draft.countLabel ?? dateOutcomeLabel(draft.outcome, kind: item.kind))")
         }
         if !original.editable {
             lines.append(status == "Completion awaiting acknowledgment"
@@ -707,6 +723,11 @@ private struct TimelineCell: View {
             }
             if cell.showsFailure(on: day, today: today) {
                 HistoryFailureSymbol()
+            } else if case let .partial(completed, required) = cell.mark {
+                Text("\(completed)/\(required)")
+                    .font(.system(size: max(9, tileHeight * 0.29), weight: .semibold, design: .monospaced))
+                    .foregroundStyle(cell.level.map { ProgressionSkin.ink(for: item.kind, level: $0, scheduled: cell.usesScheduledLevels) } ?? .secondary)
+                    .accessibilityHidden(true)
             } else if let symbol = cell.mark.symbol {
                 Image(systemName: symbol)
                     .font(.footnote.weight(.semibold))

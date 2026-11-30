@@ -171,7 +171,7 @@ struct ContentView: View {
                           onDisplaySettings: { showsFieldSettings = true },
                           onArchive: { showsArchive = true },
                           onDetails: { id in details = store.items.first { $0.id == id } }) { id in
-                    if store.toggleToday(for: id), indicators.appearance == .glass {
+                    if store.toggleToday(for: id), indicators.appearance == .glass || store.items.first(where: { $0.id == id })?.supportsDailyCompletions == true {
                         UISelectionFeedbackGenerator().selectionChanged()
                     }
                 }

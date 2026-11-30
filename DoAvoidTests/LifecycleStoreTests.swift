@@ -2,6 +2,105 @@ import XCTest
 @testable import DoAvoid
 
 final class LifecycleStoreTests: XCTestCase {
+    @MainActor
+    func testDailyCountsReplayAcrossRequirementChangesCorrectionAndRestart() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = PersistenceStore(baseDirectory: directory)
+        let first = CivilDay(containing: Date(), in: CivilDay.utc)
+        var day = first
+        let store = DoAvoidStore(persistence: persistence, now: { day.utcDate }, timeZone: { CivilDay.utc })
+        for required in 1...4 {
+            XCTAssertTrue(store.createItem(title: "Daily \(required)", kind: .doItem, dailyRequirement: required))
+        }
+        for (index, item) in store.items.enumerated() {
+            let required = index + 1
+            for completed in 1...required {
+                XCTAssertTrue(store.toggleToday(for: item.id))
+                XCTAssertEqual(store.items[index].entries[first]?.completedCount, completed)
+                XCTAssertEqual(store.items[index].projection(on: first).level, completed == required ? 1 : 0)
+            }
+            XCTAssertFalse(store.toggleToday(for: item.id))
+        }
+        let id = store.items[3].id
+        day = first.advanced(by: 1)
+        store.foreground()
+        XCTAssertTrue(store.changeDailyRequirement(for: id, to: 3))
+        XCTAssertTrue(store.toggleToday(for: id))
+        XCTAssertTrue(store.toggleToday(for: id))
+        XCTAssertTrue(store.changeDailyRequirement(for: id, to: 1))
+        XCTAssertEqual(store.items[3].entries[day]?.completedCount, 2)
+        XCTAssertEqual(store.items[3].outcome(on: day, asOf: day), .successful)
+        XCTAssertTrue(store.changeDailyRequirement(for: id, to: 4))
+        XCTAssertEqual(store.items[3].outcome(on: day, asOf: day), .partial)
+        XCTAssertEqual(store.items[3].entries[first]?.dailyRequirement, 4)
+        let partialDay = day
+        day = day.advanced(by: 1)
+        let reopened = DoAvoidStore(persistence: persistence, now: { day.utcDate }, timeZone: { CivilDay.utc })
+        reopened.foreground()
+        let original = reopened.items[3]
+        XCTAssertEqual(original.outcome(on: partialDay, asOf: day), .partial)
+        XCTAssertEqual(original.projection(on: day).scheduled?.progress, 1)
+        XCTAssertEqual(original.projection(on: day).scheduled?.failures, 0)
+        XCTAssertEqual(original.outcome(on: day, asOf: day), .pending)
+        let draft = try XCTUnwrap(HistoryDraft(item: original, day: partialDay, today: day, completedCount: 3))
+        XCTAssertEqual(HistoryRow(item: original, today: day, drafts: [draft])[partialDay].mark,
+                       .partial(completed: 3, required: 4))
+        XCTAssertEqual(HistoryRow(item: original, today: day)[partialDay].mark, .partial(completed: 2, required: 4))
+        XCTAssertTrue(reopened.saveHistoryDrafts([draft.date: draft]))
+        XCTAssertEqual(reopened.items[3].corrections.last?.before?.completedCount, 2)
+        XCTAssertEqual(reopened.items[3].corrections.last?.after?.completedCount, 3)
+        let missed = day
+        day = day.advanced(by: 1)
+        reopened.civilDayChanged()
+        XCTAssertEqual(reopened.items[3].outcome(on: missed, asOf: day), .unsuccessful)
+        XCTAssertEqual(reopened.items[3].projection(on: day).scheduled?.failures, 1)
+        XCTAssertLessThan(reopened.items[3].projection(on: day).scheduled?.progress ?? 0, 1)
+    }
+
+    func testReevaluatingTodayDoesNotDuplicateTrophyOrRewritePriorDates() {
+        let today = CivilDay(containing: Date(), in: CivilDay.utc)
+        let first = today.advanced(by: -29)
+        var item = DoAvoidItem(title: "Read", kind: .doItem, createdAt: first.utcDate, timeZone: CivilDay.utc)
+        item.enableSchedule(.daily)
+        for offset in 0...29 { item.setDailyCompletions(1, on: first.advanced(by: offset)) }
+        item.awardIfEligible(on: today)
+        XCTAssertEqual(item.trophyCount, 1)
+
+        item.changeDailyRequirement(to: 3, on: today)
+        XCTAssertEqual(item.trophyCount, 0)
+        XCTAssertEqual(item.lifecycle.start, first)
+        XCTAssertEqual(item.projection(on: today).scheduled?.progress, 29)
+        XCTAssertEqual(item.entries[today.advanced(by: -1)]?.dailyRequirement, 1)
+        XCTAssertEqual(item.entries[today]?.completedCount, 1)
+
+        item.changeDailyRequirement(to: 1, on: today)
+        item.awardIfEligible(on: today)
+        XCTAssertEqual(item.trophyCount, 1)
+        XCTAssertEqual(item.lifecycle.trophy?.earnedOn, today)
+        XCTAssertTrue(item.pastLifecycles.isEmpty)
+    }
+
+    func testPartialDayDoesNotTriggerRetirementAndResumeKeepsRequirement() {
+        let first = CivilDay(containing: Date(), in: CivilDay.utc)
+        let partialDay = first.advanced(by: 1)
+        let missedDay = first.advanced(by: 2)
+        var item = DoAvoidItem(title: "Take Meds", kind: .doItem, createdAt: first.utcDate, timeZone: CivilDay.utc)
+        item.enableSchedule(.daily)
+        item.changeDailyRequirement(to: 2, on: first)
+        item.setDailyCompletions(1, on: partialDay)
+        item.finalizeScheduledHistory(on: missedDay, confirmAvoidance: false)
+        XCTAssertFalse(item.isRetired)
+        XCTAssertEqual(item.projection(on: missedDay).scheduled?.failures, 1)
+        let resumed = missedDay.advanced(by: 1)
+        item.finalizeScheduledHistory(on: resumed, confirmAvoidance: false)
+        XCTAssertEqual(item.lifecycle.closedOn, missedDay)
+        item.reactivate(on: resumed, target: .thirty)
+        XCTAssertEqual(item.lifecycle.dailyRequirement(on: resumed), 2)
+        XCTAssertEqual(HistoryRow(item: item, today: resumed)[partialDay].mark, .partial(completed: 1, required: 2))
+        XCTAssertNil(HistoryDraft(item: item, day: partialDay, today: resumed, completedCount: 0))
+    }
+
     func testL0MissSequenceAcrossNonDailySchedulesAndConfirmedSuccess() {
         let first = CivilDay(containing: ISO8601DateFormatter().date(from: "2026-11-30T12:00:00Z")!, in: CivilDay.utc)
         for schedule in [PracticeSchedule(cadence: .weekly), PracticeSchedule(cadence: .alternate),
