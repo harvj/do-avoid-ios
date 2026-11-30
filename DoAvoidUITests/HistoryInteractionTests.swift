@@ -95,6 +95,7 @@ final class HistoryInteractionTests: XCTestCase {
         let zoomIn = app.buttons["Zoom in"]
         for _ in 0..<7 { zoomIn.tap() }
         XCTAssertEqual(zoomOut.value as? String, "250 percent")
+        app.scrollViews["history.calendar"].swipeDown()
         attach("history-max", app)
 
         XCUIDevice.shared.orientation = .portrait

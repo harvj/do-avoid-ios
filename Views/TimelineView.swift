@@ -760,7 +760,7 @@ private struct TimelineCell: View {
         .overlay(alignment: .topTrailing) {
             if pending {
                 Image(systemName: "pencil.circle.fill")
-                    .font(.caption2)
+                    .font(.system(size: min(11, max(5, tileHeight * 0.18))))
                     .foregroundStyle(cell.level.map { ProgressionSkin.ink(for: item.kind, level: $0, scheduled: cell.usesScheduledLevels) } ?? .primary)
                     .padding(2)
                     .accessibilityHidden(true)

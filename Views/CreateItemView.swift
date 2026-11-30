@@ -60,7 +60,10 @@ struct CreateItemView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     ScheduleFields(schedule: $schedule, anchor: store.today)
                     if kind == .doItem && schedule.cadence == .daily {
-                        DailyRequirementPicker(selection: $dailyRequirement)
+                        LabeledContent("Completions per day") {
+                            DailyRequirementPicker(selection: $dailyRequirement)
+                                .labelsHidden()
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
