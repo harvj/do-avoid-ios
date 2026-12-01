@@ -104,9 +104,12 @@ final class HistoryInteractionTests: XCTestCase {
         water.tap()
         XCTAssertTrue((water.value as? String)?.contains("4 of 4") == true)
         XCTAssertEqual(water.frame.height, height, accuracy: 1)
+        // Capture the settled Field rather than the animated transition between counts.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         attach("field-water-4", app)
         water.tap()
         XCTAssertTrue((water.value as? String)?.contains("0 of 4") == true)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         attach("field-water-reset", app)
         for _ in 1...4 { water.tap() }
         XCTAssertTrue((water.value as? String)?.contains("4 of 4") == true)
