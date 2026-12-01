@@ -195,6 +195,20 @@ struct DoAvoidItem: Identifiable, Codable, Equatable {
         kind == .doItem && (lifecycle.schedule?.cadence ?? .daily) == .daily
     }
 
+    func canResetTodayTrophy(on day: CivilDay) -> Bool {
+        supportsDailyCompletions && !isRetired && lifecycle.closedOn == nil
+            && lifecycle.trophy?.earnedOn == day && lifecycle.trophy?.acknowledgedOn == nil
+            && entries[day]?.isMarked == true
+    }
+
+    mutating func cycleDailyCompletions(on day: CivilDay, timestamp: Date) {
+        let completed = entries[day]?.completedCount ?? 0
+        let reset = completed >= lifecycle.dailyRequirement(on: day)
+        if reset && canResetTodayTrophy(on: day) { lifecycle.trophy = nil }
+        setDailyCompletions(reset ? 0 : completed + 1, on: day, timestamp: reset ? timestamp : nil)
+        awardIfEligible(on: day)
+    }
+
     mutating func changeDailyRequirement(to required: Int, on day: CivilDay) {
         let effectiveDay = max(day, lifecycle.start)
         var changes = lifecycle.dailyRequirementChanges ?? []

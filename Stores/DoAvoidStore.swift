@@ -115,14 +115,11 @@ final class DoAvoidStore: ObservableObject {
         if previousDay != today { civilDayChanged() }
         let day = today
         guard let item = items.first(where: { $0.id == itemID }), !item.isRetired,
-              item.lifecycle.trophy == nil, item.lifecycle.isScheduled(day) else { return false }
+              item.lifecycle.closedOn == nil, item.lifecycle.isScheduled(day),
+              item.lifecycle.trophy == nil || item.canResetTodayTrophy(on: day) else { return false }
         if item.supportsDailyCompletions {
-            let completed = item.entries[day]?.completedCount ?? 0
-            guard completed < item.lifecycle.dailyRequirement(on: day) else { return false }
-            return updateItem(itemID) {
-                $0.setDailyCompletions(completed + 1, on: day)
-                $0.awardIfEligible(on: day)
-            }
+            let timestamp = now()
+            return updateItem(itemID) { $0.cycleDailyCompletions(on: day, timestamp: timestamp) }
         }
         return updateItem(itemID) {
             $0.toggleMarked(on: day)

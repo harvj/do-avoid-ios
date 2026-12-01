@@ -102,10 +102,18 @@ final class HistoryInteractionTests: XCTestCase {
         XCTAssertTrue(water.waitForExistence(timeout: 5))
         water.tap()
         water.tap()
-        water.tap()
         XCTAssertTrue((water.value as? String)?.contains("4 of 4") == true)
         XCTAssertEqual(water.frame.height, height, accuracy: 1)
         attach("field-water-4", app)
+        water.tap()
+        XCTAssertTrue((water.value as? String)?.contains("0 of 4") == true)
+        attach("field-water-reset", app)
+        for _ in 1...4 { water.tap() }
+        XCTAssertTrue((water.value as? String)?.contains("4 of 4") == true)
+        meds.tap()
+        XCTAssertTrue((meds.value as? String)?.contains("2 of 2") == true)
+        meds.tap()
+        XCTAssertTrue((meds.value as? String)?.contains("0 of 2") == true)
     }
 
     @MainActor

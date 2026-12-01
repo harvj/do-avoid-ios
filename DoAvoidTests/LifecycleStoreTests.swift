@@ -20,7 +20,17 @@ final class LifecycleStoreTests: XCTestCase {
                 XCTAssertEqual(store.items[index].entries[first]?.completedCount, completed)
                 XCTAssertEqual(store.items[index].projection(on: first).level, completed == required ? 1 : 0)
             }
-            XCTAssertFalse(store.toggleToday(for: item.id))
+            XCTAssertTrue(store.toggleToday(for: item.id))
+            XCTAssertEqual(store.items[index].entries[first]?.completedCount, 0)
+            XCTAssertEqual(store.items[index].outcome(on: first, asOf: first), .pending)
+            XCTAssertEqual(store.items[index].projection(on: first).level, 0)
+            XCTAssertFalse(store.items[index].isRetired)
+            XCTAssertEqual(store.items[index].corrections.last?.before?.completedCount, required)
+            XCTAssertEqual(store.items[index].corrections.last?.after?.completedCount, 0)
+            let restarted = DoAvoidStore(persistence: persistence, now: { first.utcDate }, timeZone: { CivilDay.utc })
+            XCTAssertEqual(restarted.items[index].entries[first]?.completedCount, 0)
+            for _ in 1...required { XCTAssertTrue(store.toggleToday(for: item.id)) }
+            XCTAssertEqual(store.items[index].projection(on: first).scheduled?.progress, 1)
         }
         let id = store.items[3].id
         day = first.advanced(by: 1)
@@ -483,7 +493,11 @@ final class LifecycleStoreTests: XCTestCase {
         }
         XCTAssertEqual(store.items[0].pastLifecycles.first?.entries.count, 29)
         XCTAssertEqual(store.items[0].lifecycle.trophy?.earnedOn, fresh.advanced(by: 29))
-        XCTAssertFalse(store.toggleToday(for: item.id))
+        XCTAssertTrue(store.toggleToday(for: item.id))
+        XCTAssertNil(store.items[0].lifecycle.trophy)
+        XCTAssertEqual(store.items[0].projection(on: store.today).scheduled?.progress, 29)
+        XCTAssertTrue(store.toggleToday(for: item.id))
+        XCTAssertEqual(store.items[0].trophyCount, 1)
         XCTAssertEqual(try persistence.load().items, store.items)
     }
 
@@ -553,7 +567,10 @@ final class LifecycleStoreTests: XCTestCase {
                 XCTAssertTrue(store.toggleToday(for: original.id))
             }
             XCTAssertEqual(store.items[0].trophyCount, cycle)
-            XCTAssertFalse(store.toggleToday(for: original.id))
+            XCTAssertTrue(store.toggleToday(for: original.id))
+            XCTAssertEqual(store.items[0].trophyCount, cycle - 1)
+            XCTAssertTrue(store.toggleToday(for: original.id))
+            XCTAssertEqual(store.items[0].trophyCount, cycle)
             let choiceDay = store.today
             XCTAssertTrue(store.acknowledgeCompletion(for: original.id, continuing: cycle < 10))
             XCTAssertFalse(store.acknowledgeCompletion(for: original.id, continuing: true))

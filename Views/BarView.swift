@@ -50,7 +50,16 @@ struct BarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var panePressed = false
 
-    private var opensDetails: Bool { projection.completed || !item.lifecycle.isScheduled(day) }
+    private var opensDetails: Bool {
+        !item.lifecycle.isScheduled(day) || (projection.completed && !item.canResetTodayTrophy(on: day))
+    }
+    private var actionHint: String {
+        if opensDetails { return "Opens item details" }
+        if item.supportsDailyCompletions {
+            return completedCount >= requiredCount ? "Resets today’s completions" : "Records one completion"
+        }
+        return item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"
+    }
     private var fill: Color { ProgressionSkin.fill(for: item.kind, level: projection.level, scheduled: item.lifecycle.schedule != nil) }
 
     private var showsCompletionOnAwardDay: Bool {
@@ -155,7 +164,7 @@ struct BarView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(display.labels ? "\(type), \(item.title)" : item.title)
             .accessibilityValue(accessibleStatus)
-            .accessibilityHint(opensDetails ? "Opens item details" : (item.supportsDailyCompletions ? "Records one completion when available" : item.kind == .doItem ? "Toggles today’s completion" : "Toggles today’s violation"))
+            .accessibilityHint(actionHint)
 
             if let onDetails {
                 Button(action: onDetails) {
