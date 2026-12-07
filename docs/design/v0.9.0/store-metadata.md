@@ -15,11 +15,11 @@
 | Keywords | habits,routine,practice,daily,tracker,goals,progress,calendar,checklist,consistency |
 | App icon | [Production AppIcon, 1024×1024](../../../Assets.xcassets/AppIcon.appiconset/AppIcon.png) |
 | Marketing URL | `https://harvj.com/do-avoid` |
-| Support URL | `https://harvj.com/do-avoid/support` · [draft](support.md) |
-| Privacy policy URL | `https://harvj.com/do-avoid/privacy` · [draft](privacy-policy.md) |
-| Public support contact | `support@harvj.com` · proposed shared address, pending setup |
+| Support URL | `https://harvj.com/support` · [app-specific reference for Auth](support.md) |
+| Privacy policy URL | `https://harvj.com/privacy` · [app-specific reference for Auth](privacy-policy.md) |
+| Public support contact | `support@harvj.com` · pending Auth verification |
 
-Use the Production Field captures for [iPhone Dynamic Island medium](field-iphone-medium.png), [iPhone Dynamic Island large](field.png), and [13-inch iPad](field-ipad.png). These are opaque PNGs at native resolutions. Confirm that both URLs resolve publicly over HTTPS without authentication before entering them in App Store Connect. The marketing page returned HTTP 200 on December 7, 2026. The proposed support and privacy paths returned 404, and the shared mailbox is pending setup. Add an accessible in-app privacy link before App Review.
+Use the Production Field captures for [iPhone Dynamic Island medium](field-iphone-medium.png), [iPhone Dynamic Island large](field.png), and [13-inch iPad](field-ipad.png). These are opaque PNGs at native resolutions. Confirm that both URLs resolve publicly over HTTPS without authentication before entering them in App Store Connect. Auth owns the shared URLs and mailbox. Their status is pending Auth verification. Add an accessible in-app privacy link before App Review.
 
 ## Description
 
@@ -38,6 +38,14 @@ The app is available immediately on first launch. There is no login or demo cred
 ## TestFlight beta description
 
 Try Do/Avoid’s Field, schedules, and history using sample items. Create a daily DO with two to four completions, record a partial day, finish it, then tap once more to reset. Try an AVOID, switch between Flat and Glass, and edit a past day. Let us know your device model, iOS version, and what happened if you encounter an issue. Use fictional item names in screenshots and beta feedback.
+
+### What to Test
+
+Create a new DO and AVOID. Complete and reset a two-count DO. Change its requirement and verify past dates keep their original counts. On iPhone, rotate to landscape and try a correction, then use both Save and Cancel. Check Flat and Glass, Light and Dark Mode, and larger text. If you use the separate Dev app, confirm its history still opens independently.
+
+### Beta App Review
+
+Sign-in is unnecessary. Use the App Review notes above as the walkthrough. The Account Holder should provide a reachable reviewer contact in App Store Connect. Use the shared feedback email after Auth verifies it.
 
 ## Age rating and privacy
 
