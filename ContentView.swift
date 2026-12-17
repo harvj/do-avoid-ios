@@ -12,7 +12,7 @@ import UIKit
 
 enum AppMode {
     case field          // normal portrait
-    case create         // swipe-right input
+    case create
 }
 
 struct ContentView: View {
@@ -23,6 +23,7 @@ struct ContentView: View {
 
     @State private var appMode: AppMode = .field
     @State private var fieldFilter: FieldFilter = .all
+    @State private var newItemKind: DoAvoidKind = .doItem
     @State private var fieldTipIndex = 0
     @State private var historyZoom = 1.0
     @State private var historyPosition: CGPoint?
@@ -176,13 +177,14 @@ struct ContentView: View {
                     }
                 }
             case .create:
-                CreateItemView(store: store, onDone: closeCreate)
+                CreateItemView(store: store, onDone: closeCreate, kind: $newItemKind)
             }
         }
     }
 
     func openCreate() {
         withAnimation(.spring()) {
+            newItemKind = fieldFilter == .avoids ? .avoidItem : .doItem
             appMode = .create
         }
         triggerDismissHaptic()

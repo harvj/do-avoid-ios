@@ -7,7 +7,7 @@ struct CreateItemView: View {
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var titleFocused: Bool
     @State private var title = ""
-    @State private var kind: DoAvoidKind = .doItem
+    @Binding var kind: DoAvoidKind
 
     @State private var schedule = PracticeSchedule.daily
     @State private var dailyRequirement = 1

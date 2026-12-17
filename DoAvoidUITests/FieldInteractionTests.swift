@@ -526,6 +526,59 @@ final class FieldInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testNewItemDefaultsToActiveFieldFilter() throws {
+        let app = try launch(shortMixed: true)
+        let addNew = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add New")).firstMatch
+        let close = app.buttons["Close"]
+        let count = app.descendants(matching: .any)["daily.requirement"].firstMatch
+        let schedule = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Schedule")).firstMatch
+
+        for (filter, kind, prompt) in [("All", "DO", "Do what?"), ("DOs", "DO", "Do what?"),
+                                       ("AVOIDs", "AVOID", "Avoid what?")] {
+            let filterButton = app.buttons["field.filter.\(filter)"]
+            filterButton.tap()
+            XCTAssertTrue(filterButton.isSelected)
+            if filter == "AVOIDs" { capture("field-avoids") }
+            addNew.tap()
+            XCTAssertTrue(app.textFields[prompt].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons[kind].isSelected)
+            XCTAssertFalse(app.buttons["Add \(kind)"].isEnabled)
+            XCTAssertTrue(schedule.label.contains("Daily"))
+            XCTAssertEqual(count.exists, kind == "DO")
+            capture("new-item-from-\(filter.lowercased())")
+            close.tap()
+            XCTAssertTrue(filterButton.isSelected)
+        }
+
+        let avoids = app.buttons["field.filter.AVOIDs"]
+        addNew.tap()
+        app.buttons["DO"].tap()
+        XCTAssertTrue(app.textFields["Do what?"].exists)
+        close.tap()
+        XCTAssertTrue(avoids.isSelected)
+
+        addNew.tap()
+        XCTAssertTrue(app.buttons["AVOID"].isSelected)
+        app.buttons["DO"].tap()
+        let title = app.textFields["Do what?"]
+        title.tap()
+        title.typeText("Stretch")
+        let addDO = app.buttons["Add DO"]
+        if !addDO.isHittable { app.swipeUp() }
+        addDO.tap()
+        XCTAssertTrue(avoids.waitForExistence(timeout: 5))
+        XCTAssertTrue(avoids.isSelected)
+        XCTAssertFalse(app.buttons["Details for Stretch"].exists)
+
+        addNew.tap()
+        XCTAssertTrue(app.buttons["AVOID"].isSelected)
+        XCTAssertFalse(app.buttons["Add AVOID"].isEnabled)
+        close.tap()
+        app.buttons["field.filter.DOs"].tap()
+        XCTAssertTrue(app.buttons["Details for Stretch"].exists)
+    }
+
+    @MainActor
     func testDailyRequirementInNewItemAndDetails() throws {
         continueAfterFailure = false
         let app = try launch(empty: true)
