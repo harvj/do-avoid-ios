@@ -253,7 +253,7 @@ enum ProgressionTimelapse {
             .padding(.horizontal, 14)
             .background(.background)
 
-            FieldView(items: items, day: day, filter: .constant(.all), tipIndex: .constant(0),
+            FieldView(items: items, day: day, filter: .constant(.all),
                       display: FieldDisplay(appearance: appearance), rendersFullStack: true, onAdd: {}, onDisplaySettings: {},
                       onArchive: {}, onDetails: { _ in }, onToggle: { _ in })
         }

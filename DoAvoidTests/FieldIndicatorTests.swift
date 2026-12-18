@@ -2,6 +2,10 @@ import XCTest
 @testable import DoAvoid
 
 final class FieldIndicatorTests: XCTestCase {
+    func testHelpUsesCanonicalPublicGuide() {
+        XCTAssertEqual(DoAvoidHelp.url.absoluteString, "https://harvj.com/do-avoid/guide")
+    }
+
     func testGlassPressCompressesOnlyOpticalDepthAndAllowsReduceMotion() {
         let resting = GlassPaneMotion(pressed: false, reduceMotion: false)
         let pressed = GlassPaneMotion(pressed: true, reduceMotion: false)
@@ -91,9 +95,6 @@ final class FieldIndicatorTests: XCTestCase {
         XCTAssertTrue(settings.showsTypeLabels)
         XCTAssertTrue(settings.showsClocks)
         XCTAssertTrue(settings.showsProvisional)
-        XCTAssertTrue(settings.showsHelp)
-        settings.showsHelp = false
-        XCTAssertFalse(FieldIndicatorSettings(store: defaults).showsHelp)
         XCTAssertTrue(FieldIndicatorSettings(store: defaults).showsClocks)
 
         settings.showsTypeLabels = false

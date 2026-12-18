@@ -24,7 +24,6 @@ struct ContentView: View {
     @State private var appMode: AppMode = .field
     @State private var fieldFilter: FieldFilter = .all
     @State private var newItemKind: DoAvoidKind = .doItem
-    @State private var fieldTipIndex = 0
     @State private var historyZoom = 1.0
     @State private var historyPosition: CGPoint?
     @State private var historyKind: DoAvoidKind = .doItem
@@ -96,9 +95,6 @@ struct ContentView: View {
                         Toggle("Provisional avoidance", isOn: Binding(
                             get: { indicators.showsProvisional }, set: { indicators.showsProvisional = $0 }
                         ))
-                        Toggle("Show help in Field with one item", isOn: Binding(
-                            get: { indicators.showsHelp }, set: { indicators.showsHelp = $0 }
-                        ))
                     } footer: {
                         Text("Clocks estimate successful days to the next level. A dotted ring includes provisional avoidance. A dash means completion is waiting for confirmation.")
                     }
@@ -167,7 +163,7 @@ struct ContentView: View {
         } else {
             switch appMode {
             case .field:
-                FieldView(items: store.items, day: store.today, filter: $fieldFilter, tipIndex: $fieldTipIndex,
+                FieldView(items: store.items, day: store.today, filter: $fieldFilter,
                           display: indicators.display, onAdd: openCreate,
                           onDisplaySettings: { showsFieldSettings = true },
                           onArchive: { showsArchive = true },

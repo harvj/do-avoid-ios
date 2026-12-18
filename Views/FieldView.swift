@@ -63,7 +63,6 @@ struct FieldDisplay {
     var labels = true
     var clocks = true
     var provisional = true
-    var showsHelp = true
 }
 
 struct FieldIndicatorSettings: DynamicProperty {
@@ -71,19 +70,17 @@ struct FieldIndicatorSettings: DynamicProperty {
     @AppStorage var showsTypeLabels: Bool
     @AppStorage var showsClocks: Bool
     @AppStorage var showsProvisional: Bool
-    @AppStorage var showsHelp: Bool
 
     init(store: UserDefaults? = nil) {
         _appearance = AppStorage(wrappedValue: FieldAppearance.flat, "field.appearance", store: store)
         _showsTypeLabels = AppStorage(wrappedValue: true, "field.showsTypeLabels", store: store)
         _showsClocks = AppStorage(wrappedValue: true, "field.showsClocks", store: store)
         _showsProvisional = AppStorage(wrappedValue: true, "field.showsProvisional", store: store)
-        _showsHelp = AppStorage(wrappedValue: true, "field.showsHelpWithFewItems", store: store)
     }
 
     var display: FieldDisplay {
         FieldDisplay(appearance: appearance, labels: showsTypeLabels, clocks: showsClocks,
-                     provisional: showsProvisional, showsHelp: showsHelp)
+                     provisional: showsProvisional)
     }
 }
 
@@ -99,7 +96,6 @@ struct FieldView: View {
     let items: [DoAvoidItem]
     let day: CivilDay
     @Binding var filter: FieldFilter
-    @Binding var tipIndex: Int
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var fieldContentHeight: CGFloat = 0
     var display = FieldDisplay()
@@ -187,47 +183,24 @@ struct FieldView: View {
 
     private var fieldHelp: some View {
         VStack(spacing: 14) {
-            if display.showsHelp {
-                Text("Field tip")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(FieldReadingGuide.entries[tipIndex].text)
-                    .font(.body)
-                    .accessibilityIdentifier("field.tip.text")
-                HStack(spacing: 16) {
-                    tipButton("Previous tip", symbol: "chevron.backward", offset: -1)
-                    tipButton("Next tip", symbol: "chevron.forward", offset: 1)
-                }
-            } else {
-                Text("One thing at a time.")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Add another behavior whenever you're ready.")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-            }
+            Text("One thing at a time.")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text("Add another behavior whenever you're ready.")
+                .font(.body)
+                .foregroundStyle(.secondary)
+            Link("Help", destination: DoAvoidHelp.url)
+                .font(.footnote.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .padding(.top, -10)
+                .accessibilityIdentifier("field.help")
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 440)
         .padding(.horizontal, 24)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity)
-    }
-
-    private func tipButton(_ label: String, symbol: String, offset: Int) -> some View {
-        Button {
-            let count = FieldReadingGuide.entries.count
-            tipIndex = (tipIndex + offset + count) % count
-        } label: {
-            Image(systemName: symbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     private var filterControl: some View {

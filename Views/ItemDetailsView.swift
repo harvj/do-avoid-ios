@@ -8,7 +8,6 @@ struct ItemDetailsView: View {
     @State private var showsReconciliation = false
     @State private var showsReactivation = false
     @State private var showsArchiveConfirmation = false
-    @State private var guideExpanded = false
     @Environment(\.dismiss) private var dismiss
     @State private var showsSchedule = false
     @State private var proposedSchedule = PracticeSchedule.daily
@@ -110,9 +109,8 @@ struct ItemDetailsView: View {
                     }
                 }
                 Section {
-                    DisclosureGroup("How to read the Field", isExpanded: $guideExpanded) {
-                        FieldReadingGuide()
-                    }
+                    Link("Help", destination: DoAvoidHelp.url)
+                        .accessibilityIdentifier("details.help")
                 }
                 Section("Practice history") {
                     LabeledContent("Completed cycles", value: "\(item.trophyCount)")
@@ -227,28 +225,8 @@ struct ItemDetailsView: View {
 
 }
 
-struct FieldReadingGuide: View {
-    static let entries = [
-        (text: "DO marks a completion. AVOID marks a violation.", icon: "hand.tap"),
-        (text: "The bar color shows the current level. Gold is Level 7.", icon: "square.stack"),
-        (text: "The clock estimates successful opportunities to the next level. Its ring shows progress within this level.", icon: "circle"),
-        (text: "A dotted circle marks today’s provisional avoidance or earlier unconfirmed avoidance. Confirm earlier dates to qualify for completion.", icon: "circle.dotted"),
-        (text: "Setbacks can lower the level. Recovery is fastest when you first resume after a substantial setback.", icon: "arrow.up.right"),
-        (text: "Gold means a behavior is established. Tap it to move on or keep practicing.", icon: "checkmark.circle"),
-        (text: "Archived items stay in history and leave the active Field.", icon: "archivebox"),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ForEach(Self.entries.indices, id: \.self) { index in
-                let entry = Self.entries[index]
-                Label(entry.text, systemImage: entry.icon)
-            }
-        }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .padding(.vertical, 5)
-    }
+enum DoAvoidHelp {
+    static let url = URL(string: "https://harvj.com/do-avoid/guide")!
 }
 
 struct ItemHistoryView: View {
