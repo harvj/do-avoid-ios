@@ -500,13 +500,15 @@ final class FieldInteractionTests: XCTestCase {
         capture("field-help-accessibility-text")
         fieldHelp.tap()
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10))
-        app.activate()
+        app.launch()
         app.buttons["Details for Read now"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
         let detailsHelp = app.descendants(matching: .any)["details.help"].firstMatch
         for _ in 0..<4 where !detailsHelp.isHittable { app.swipeUp() }
         XCTAssertTrue(detailsHelp.isHittable)
         detailsHelp.tap()
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10))
+        app.activate()
     }
 
     @MainActor
